@@ -25,9 +25,19 @@ pub struct ChapterInfo {
     pub is_downloaded: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chapter_download_dir: Option<PathBuf>,
+    /// 章节在自定义漫画源的来源站点中的ID，只有来自自定义漫画源的章节才有值
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_chapter_id: Option<String>,
 }
 
 impl ChapterInfo {
+    /// 章节的原始ID: 自定义漫画源的章节为来源站点上的ID，其余为数字ID
+    pub fn original_id(&self) -> String {
+        self.source_chapter_id
+            .clone()
+            .unwrap_or_else(|| self.chapter_id.to_string())
+    }
+
     #[instrument(
         level = "error",
         skip_all,
@@ -220,10 +230,12 @@ impl ChapterInfo {
 
 #[derive(Default, Debug, PartialEq, Clone, Serialize, Deserialize, Type)]
 pub struct DirFmtParams {
-    pub comic_id: i64,
+    /// 漫画的原始ID，自定义漫画源的漫画为来源站点上的ID
+    pub comic_id: String,
     pub comic_title: String,
     pub author: String,
-    pub chapter_id: i64,
+    /// 章节的原始ID，自定义漫画源的章节为来源站点上的ID
+    pub chapter_id: String,
     pub chapter_title: String,
     pub order: i64,
 }

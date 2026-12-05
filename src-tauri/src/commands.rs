@@ -3,7 +3,7 @@ use std::time::Duration;
 use std::{
     fs::File,
     io::{BufRead, BufReader},
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 // TODO: 用`#![allow(clippy::used_underscore_binding)]`来消除警告
@@ -467,6 +467,11 @@ pub async fn update_downloaded_comics(app: AppHandle) -> CommandResult<()> {
         let current = (i + 1) as i64;
         let _ = UpdateDownloadedComicsEvent::GetComicProgress { current, total }.emit(&app);
 
+        // 来自自定义漫画源的漫画不走JM接口，这里直接跳过
+        if downloaded_comic.source.is_some() {
+            continue;
+        }
+
         let comic = match utils::get_comic(app.clone(), comic_id)
             .await
             .wrap_err(format!("获取ID为`{comic_id}`的漫画失败"))
@@ -543,6 +548,25 @@ pub async fn update_downloaded_comics(app: AppHandle) -> CommandResult<()> {
 #[specta::specta]
 #[instrument(level = "error", skip_all, fields(path = path))]
 pub fn show_path_in_file_manager(app: AppHandle, path: &str) -> CommandResult<()> {
+    let path = Path::new(path);
+    if !path.exists() {
+        // 路径不存在时:
+        // - 如果是下载目录或导出目录，说明还没有下载/导出过，创建后再打开
+        // - 其他路径不存在则直接报错，避免把文件路径误创建成目录
+        let config_state = app.get_config();
+        let is_configured_dir = {
+            let config = config_state.read();
+            config.download_dir.as_path() == path || config.export_dir.as_path() == path
+        };
+        if is_configured_dir {
+            std::fs::create_dir_all(path).map_err(|err| CommandError::from("创建目录失败", err))?;
+        } else {
+            return Err(CommandError::from(
+                "在文件管理器中打开失败",
+                eyre!("路径不存在: {}", path.display()),
+            ));
+        }
+    }
     app.opener()
         .reveal_item_in_dir(path)
         .map_err(|err| CommandError::from("在文件管理器中打开失败", err))?;

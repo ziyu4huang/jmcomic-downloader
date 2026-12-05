@@ -3,12 +3,17 @@ import { PartialSelectionOptions, SelectionArea, SelectionEvent } from '@viselec
 import { computed, defineComponent, nextTick, PropType, ref, watch, watchEffect, useTemplateRef } from 'vue'
 import { ChapterInfo, commands, DownloadTaskState } from '../../../bindings.ts'
 import { useStore } from '../../../store.ts'
-import { DropdownOption, NButton, NCheckbox, NDropdown, NRadioButton, NRadioGroup } from 'naive-ui'
+import { DropdownOption, NButton, NCheckbox, NDropdown, NRadioButton, NRadioGroup, useMessage } from 'naive-ui'
 import { ChapterPaneMode } from '../ChapterPane.vue'
+import { useSourceStore } from '../../../source/sourceStore.ts'
 
 type State = DownloadTaskState | 'Idle'
 
 const store = useStore()
+
+const sourceStore = useSourceStore()
+
+const message = useMessage()
 
 const props = defineProps<{
   reload: () => void
@@ -25,6 +30,8 @@ const selectionOptions: PartialSelectionOptions = {
 const chapterInfos = computed<ChapterInfo[]>(() => store.pickedComic?.chapterInfos ?? [])
 const checkedIds = ref<Set<number>>(new Set())
 const selectedIds = ref<Set<number>>(new Set())
+/** 是否正在解析自定义漫画源的图片链接 */
+const resolving = ref<boolean>(false)
 const selectionAreaRef = useTemplateRef('selectionAreaRef')
 
 function clearCheckedAndSelected() {
@@ -154,6 +161,21 @@ async function downloadCheckedChapters() {
     return
   }
 
+  // 自定义漫画源的章节要先用extractor解析出图片链接
+  if (store.pickedComic.source != null) {
+    if (resolving.value) {
+      message.warning('正在解析图片链接，请稍后再试')
+      return
+    }
+    resolving.value = true
+    try {
+      await sourceStore.downloadChapters(store.pickedComic, chapterIdsToDownload, (text) => message.error(text))
+    } finally {
+      resolving.value = false
+    }
+    return
+  }
+
   await commands.createDownloadTasks(store.pickedComic, chapterIdsToDownload)
 }
 
@@ -219,7 +241,9 @@ const ChapterCheckbox = defineComponent({
         <n-radio-button value="export">导出</n-radio-button>
       </n-radio-group>
       <n-button class="ml-auto" size="small" @click="props.reload">刷新</n-button>
-      <n-button size="small" type="primary" @click="downloadCheckedChapters">下载勾选章节</n-button>
+      <n-button size="small" type="primary" :loading="resolving" @click="downloadCheckedChapters">
+        下载勾选章节
+      </n-button>
     </div>
 
     <SelectionArea ref="selectionAreaRef" :options="selectionOptions" @move="updateSelectedIds" @start="unselectAll" />

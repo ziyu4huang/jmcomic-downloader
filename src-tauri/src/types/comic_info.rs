@@ -58,10 +58,17 @@ impl ComicInfo {
 
         let count = comic.chapter_infos.len() as i64;
 
+        // 来自自定义漫画源的漫画，出版社使用漫画源的名称
+        let publisher = comic
+            .source
+            .as_ref()
+            .map_or("禁漫天堂", |source| source.source_name.as_str())
+            .to_string();
+
         ComicInfo {
             manga: "Yes".to_string(),
             series: comic.name.clone(),
-            publisher: "禁漫天堂".to_string(),
+            publisher,
             writer: comic.author.join(", "),
             tags: comic.tags.join(", "),
             summary: comic.description.clone(),

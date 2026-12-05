@@ -13,8 +13,13 @@ import DownloadedPane from './panes/DownloadedPane/DownloadedPane.vue'
 import { useStore } from './store.ts'
 import LogDialog from './dialogs/LogDialog.vue'
 import WeeklyPane from './panes/WeeklyPane.vue'
+import SourcePane from './panes/SourcePane/SourcePane.vue'
+import { runSelfTest } from './source/extractorHost.ts'
+import { useSourceStore } from './source/sourceStore.ts'
 
 const store = useStore()
+
+const sourceStore = useSourceStore()
 
 const message = useMessage()
 
@@ -44,6 +49,8 @@ onMounted(async () => {
   document.oncontextmenu = (event) => {
     event.preventDefault()
   }
+  // 获取自定义漫画源列表
+  void sourceStore.loadSources()
   // 获取配置
   store.config = await commands.getConfig()
   // 如果username和password不为空，尝试登录
@@ -56,6 +63,8 @@ onMounted(async () => {
     store.userProfile = result.data
     message.success('自动登录成功')
   }
+  // 确认自定义漫画源的extractor worker能用，结果写入日志
+  void runSelfTest()
 })
 </script>
 
@@ -73,6 +82,9 @@ onMounted(async () => {
       </n-tab-pane>
       <n-tab-pane class="h-full overflow-auto p-0!" name="downloaded" tab="本地库存" display-directive="show">
         <DownloadedPane />
+      </n-tab-pane>
+      <n-tab-pane class="h-full overflow-auto p-0!" name="source" tab="漫画源" display-directive="show">
+        <SourcePane />
       </n-tab-pane>
       <n-tab-pane class="h-full overflow-auto p-0!" name="chapter" tab="章节详情" display-directive="show">
         <ChapterPane />

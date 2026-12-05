@@ -5,11 +5,12 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{AppHandle, Manager};
 
-const API_DOMAIN_1: &str = "www.cdnzack.cc";
-const API_DOMAIN_2: &str = "www.cdnhth.cc";
-const API_DOMAIN_3: &str = "www.cdnhth.net";
-const API_DOMAIN_4: &str = "www.cdnbea.net";
-const API_DOMAIN_5: &str = "www.cdn-mspjmapiproxy.xyz";
+// 2026-12-05实测可用的线路，`www.cdnutc.cc`当时频繁返回500，所以排在最后
+const API_DOMAIN_1: &str = "www.cdnhth.net";
+const API_DOMAIN_2: &str = "www.cdngwc.net";
+const API_DOMAIN_3: &str = "www.cdnbea.net";
+const API_DOMAIN_4: &str = "www.cdngwc.club";
+const API_DOMAIN_5: &str = "www.cdnutc.cc";
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]

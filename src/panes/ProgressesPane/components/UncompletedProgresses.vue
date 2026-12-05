@@ -3,8 +3,9 @@ import { ProgressData } from '../../../types.ts'
 import { ref, watchEffect, computed, nextTick, useTemplateRef, defineComponent, PropType } from 'vue'
 import { PartialSelectionOptions, SelectionArea, SelectionEvent } from '@viselect/vue'
 import { commands } from '../../../bindings.ts'
-import { DropdownOption, NDropdown, NIcon, NProgress, ProgressProps } from 'naive-ui'
+import { DropdownOption, NDropdown, NIcon, NProgress, ProgressProps, useMessage } from 'naive-ui'
 import { useStore } from '../../../store.ts'
+import { useSourceStore } from '../../../source/sourceStore.ts'
 import {
   PhPause,
   PhChecks,
@@ -16,6 +17,10 @@ import {
 } from '@phosphor-icons/vue'
 
 const store = useStore()
+
+const sourceStore = useSourceStore()
+
+const message = useMessage()
 
 const selectionOptions: PartialSelectionOptions = {
   selectables: '.selectable',
@@ -199,6 +204,11 @@ const UncompletedProgress = defineComponent({
           return
         }
         const { comic } = progressData
+        // 自定义漫画源的章节要先用extractor重新解析出图片链接
+        if (comic.source != null) {
+          await sourceStore.recreateTask(comic, chapterId, (text) => message.error(text))
+          return
+        }
         const result = await commands.createDownloadTask(comic, chapterId)
         if (result.status === 'error') {
           console.error(result.error)

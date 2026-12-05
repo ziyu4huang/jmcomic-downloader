@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicU32, Ordering},
@@ -25,6 +26,10 @@ use crate::{
     events::DownloadEvent,
     extensions::{AppHandleExt, EyreReportToMessage},
     jm_client::IMAGE_DOMAIN,
+    source::{
+        download::{self as source_download, ResolvedChapter},
+        types::SourcePage,
+    },
     types::{ChapterInfo, Comic},
 };
 
@@ -36,6 +41,8 @@ pub struct DownloadTask {
     pub delete_sender: watch::Sender<()>,
     pub downloaded_img_count: Arc<AtomicU32>,
     pub total_img_count: Arc<AtomicU32>,
+    /// 自定义漫画源解析完毕的下载信息，内置JM来源的任务为`None`
+    pub resolved: Option<Arc<ResolvedChapter>>,
 }
 
 impl DownloadTask {
@@ -48,7 +55,26 @@ impl DownloadTask {
             chapter_id = chapter_id
         )
     )]
-    pub fn new(app: AppHandle, mut comic: Comic, chapter_id: i64) -> eyre::Result<Arc<Self>> {
+    pub fn new(app: AppHandle, comic: Comic, chapter_id: i64) -> eyre::Result<Arc<Self>> {
+        Self::new_with_resolved(app, comic, chapter_id, None)
+    }
+
+    /// `resolved`为`Some`时表示任务来自自定义漫画源，图片链接已经由extractor解析完毕
+    #[instrument(
+        level = "error",
+        skip_all,
+        fields(
+            comic_id = comic.id,
+            comic_title = comic.name,
+            chapter_id = chapter_id
+        )
+    )]
+    pub fn new_with_resolved(
+        app: AppHandle,
+        mut comic: Comic,
+        chapter_id: i64,
+        resolved: Option<ResolvedChapter>,
+    ) -> eyre::Result<Arc<Self>> {
         comic
             .ensure_download_dir_fields(&app)
             .wrap_err("更新下载目录字段失败")?;
@@ -71,6 +97,7 @@ impl DownloadTask {
             delete_sender,
             downloaded_img_count: Arc::new(AtomicU32::new(0)),
             total_img_count: Arc::new(AtomicU32::new(0)),
+            resolved: resolved.map(Arc::new),
         });
 
         tauri::async_runtime::spawn(task.clone().process());
@@ -177,10 +204,9 @@ impl DownloadTask {
         self.clean_temp_download_dir(&temp_download_dir);
 
         let mut join_set = JoinSet::new();
-        for (i, (url, block_num)) in urls_with_block_num.into_iter().enumerate() {
+        for (i, page) in urls_with_block_num.into_iter().enumerate() {
             let temp_download_dir = temp_download_dir.clone();
-            let download_img_task =
-                DownloadImgTask::new(self.clone(), url, i, temp_download_dir, block_num);
+            let download_img_task = DownloadImgTask::new(self.clone(), page, i, temp_download_dir);
             join_set.spawn(download_img_task.process().in_current_span());
         }
         join_set.join_all().await;
@@ -228,6 +254,12 @@ impl DownloadTask {
 
     #[instrument(level = "error", skip_all)]
     async fn download_cover(&self) -> eyre::Result<()> {
+        // 自定义漫画源的封面链接和请求头由extractor提供
+        if let Some(resolved) = &self.resolved {
+            self.download_cover_from_source(resolved).await;
+            return Ok(());
+        }
+
         let cover_path = self.comic.get_cover_path().wrap_err("获取封面路径失败")?;
 
         let comic_id = self.comic.id;
@@ -244,6 +276,44 @@ impl DownloadTask {
             .wrap_err(format!("保存图片`{}`失败", cover_path.display()))?;
 
         Ok(())
+    }
+
+    /// 来源站点的封面常有防盗链或地址过期，下载失败不算章节下载失败，只是没有封面
+    #[instrument(level = "warn", skip_all)]
+    async fn download_cover_from_source(&self, resolved: &ResolvedChapter) {
+        // extractor没有提供封面时不下载
+        let Some(cover) = &resolved.cover else {
+            return;
+        };
+
+        // 同一本漫画的多个章节同时下载时，封面已经下载过就不必重复下载
+        let cover_path = match self.comic.get_cover_path() {
+            Ok(cover_path) => cover_path,
+            Err(err) => {
+                tracing::warn!(err_title = "获取封面路径失败", message = err.to_message());
+                return;
+            }
+        };
+        if cover_path.exists() {
+            return;
+        }
+
+        let result = async {
+            let headers = resolved.merge_headers(&cover.headers);
+            let (img_data, _format) = source_download::fetch_img(&self.app, &cover.url, &headers)
+                .await
+                .wrap_err(format!("下载封面`{}`失败", cover.url))?;
+            std::fs::write(&cover_path, img_data)
+                .wrap_err(format!("保存图片`{}`失败", cover_path.display()))
+        }
+        .await;
+
+        if let Err(err) = result {
+            tracing::warn!(
+                err_title = "下载封面失败(不影响章节下载)",
+                message = err.to_message()
+            );
+        }
     }
 
     #[instrument(level = "error", skip_all)]
@@ -301,7 +371,12 @@ impl DownloadTask {
     }
 
     #[instrument(level = "error", skip_all)]
-    async fn get_urls_with_block_num(&self, chapter_id: i64) -> Option<Vec<(String, u32)>> {
+    async fn get_urls_with_block_num(&self, chapter_id: i64) -> Option<Vec<SourcePage>> {
+        // 自定义漫画源的图片链接已经由extractor解析完毕
+        if let Some(resolved) = &self.resolved {
+            return Some(resolved.pages.clone());
+        }
+
         let jm_client = self.app.get_jm_client();
 
         let res = tokio::try_join!(
@@ -323,7 +398,7 @@ impl DownloadTask {
             }
         };
 
-        let urls_with_block_num: Vec<(String, u32)> = chapter_resp_data
+        let urls_with_block_num: Vec<SourcePage> = chapter_resp_data
             .images
             .into_iter()
             .filter_map(|filename| {
@@ -331,14 +406,22 @@ impl DownloadTask {
                 let ext = file_path.extension()?.to_str()?.to_lowercase();
                 let url = format!("https://{IMAGE_DOMAIN}/media/photos/{chapter_id}/{filename}");
                 if ext == "gif" {
-                    return Some((url, 0));
+                    return Some(SourcePage {
+                        url,
+                        block_num: 0,
+                        headers: HashMap::new(),
+                    });
                 } else if ext != "webp" {
                     return None;
                 }
 
                 let filename_without_ext = file_path.file_stem()?.to_str()?;
                 let block_num = calculate_block_num(scramble_id, chapter_id, filename_without_ext);
-                Some((url, block_num))
+                Some(SourcePage {
+                    url,
+                    block_num,
+                    headers: HashMap::new(),
+                })
             })
             .collect();
 

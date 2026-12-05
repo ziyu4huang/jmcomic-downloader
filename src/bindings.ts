@@ -232,6 +232,126 @@ async openLogFile(path: string) : Promise<Result<LogMetadata[], CommandError>> {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+async listSources() : Promise<Result<SourceFile[], CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("list_sources") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async saveSource(source: SourceFile) : Promise<Result<SourceFile, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("save_source", { source }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async deleteSource(sourceId: string) : Promise<Result<null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("delete_source", { sourceId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async importSources(paths: string[]) : Promise<Result<SourceFile[], CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("import_sources", { paths }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async exportSource(sourceId: string, path: string) : Promise<Result<null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("export_source", { sourceId, path }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async loadSourceStates() : Promise<Result<{ [key in string]: JsonValue }, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("load_source_states") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async saveSourceState(sourceId: string, state: JsonValue) : Promise<Result<null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("save_source_state", { sourceId, state }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async sourceHttpRequest(sourceId: string, request: SourceHttpRequest) : Promise<Result<SourceHttpResponse, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("source_http_request", { sourceId, request }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * 把extractor的日志转写到app的日志里，这样在`日志`对话框里就能看到extractor的输出
+ */
+async sourceLog(sourceId: string, level: string, message: string) : Promise<Result<null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("source_log", { sourceId, level, message }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * 为来自自定义漫画源的漫画填充数字ID，并同步本地库存中的下载状态
+ */
+async syncSourceComic(comic: Comic) : Promise<Result<Comic, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("sync_source_comic", { comic }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * 为来自自定义漫画源的章节创建下载任务
+ * 图片链接由前端的extractor解析完毕后通过`pages`传入
+ */
+async createSourceDownloadTask(comic: Comic, chapterId: number, pages: SourcePage[], imgHeaders: { [key in string]: string }, cover: SourceImage | null) : Promise<Result<null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("create_source_download_task", { comic, chapterId, pages, imgHeaders, cover }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * 下载自定义漫画源漫画的封面，返回data url，失败时返回`None`
+ */
+async sourceCoverDataUrl(sourceId: string, cover: SourceImage) : Promise<Result<string | null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("source_cover_data_url", { sourceId, cover }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * 读取已下载漫画的本地封面，返回data url
+ */
+async getCoverDataUrl(comicDownloadDir: string) : Promise<Result<string | null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("get_cover_data_url", { comicDownloadDir }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
 }
 }
 
@@ -274,11 +394,32 @@ isPdfExported: boolean;
 /**
  * 是否曾导出过 CBZ
  */
-isCbzExported: boolean; isDownloaded?: boolean | null; chapterDownloadDir?: string | null }
-export type Comic = { id: number; name: string; addtime: string; description: string; total_views: string; likes: string; chapterInfos: ChapterInfo[]; series_id: string; comment_total: string; author: string[]; tags: string[]; works: string[]; actors: string[]; related_list: RelatedListRespData[]; liked: boolean; is_favorite: boolean; is_aids: boolean; isDownloaded?: boolean | null; comicDownloadDir?: string | null }
+isCbzExported: boolean; isDownloaded?: boolean | null; chapterDownloadDir?: string | null; 
+/**
+ * 章节在自定义漫画源的来源站点中的ID，只有来自自定义漫画源的章节才有值
+ */
+sourceChapterId?: string | null }
+export type Comic = { id: number; name: string; addtime: string; description: string; total_views: string; likes: string; chapterInfos: ChapterInfo[]; series_id: string; comment_total: string; author: string[]; tags: string[]; works: string[]; actors: string[]; related_list: RelatedListRespData[]; liked: boolean; is_favorite: boolean; is_aids: boolean; isDownloaded?: boolean | null; comicDownloadDir?: string | null; 
+/**
+ * 自定义漫画源的来源信息，只有来自自定义漫画源的漫画才有值
+ */
+source?: ComicSource | null }
 export type ComicInFavorite = { id: number; author: string; description: string | null; name: string; latestEp: string | null; latestEpAid: string | null; image: string; category: CategoryRespData; categorySub: CategorySubRespData; isDownloaded: boolean; comicDownloadDir: string }
 export type ComicInSearch = { id: number; author: string; name: string; image: string; category: CategoryRespData; categorySub: CategorySubRespData; liked: boolean; isFavorite: boolean; updateAt: number; isDownloaded: boolean; comicDownloadDir: string }
 export type ComicInWeekly = { id: number; author: string; description: string; name: string; image: string; category: Category; category_sub: CategorySub; liked: boolean; is_favorite: boolean; update_at: number; is_downloaded: boolean; comic_download_dir: string }
+/**
+ * 自定义漫画源的来源信息
+ * 只有来自自定义漫画源的漫画才有这个字段，内置JM来源的漫画为`None`
+ */
+export type ComicSource = { sourceId: string; sourceName: string; 
+/**
+ * 漫画在来源站点中的ID
+ */
+comicId: string; 
+/**
+ * 封面在来源站点上的地址，创建下载任务时用来下载封面
+ */
+cover?: SourceImage | null }
 export type CommandError = { err_title: string; message: string }
 export type Config = { username: string; password: string; downloadDir: string; exportDir: string; downloadFormat: DownloadFormat; dirFmt: string; proxyMode: ProxyMode; proxyHost: string; proxyPort: number; enableFileLogger: boolean; chapterConcurrency: number; chapterDownloadIntervalSec: number; imgConcurrency: number; imgDownloadIntervalSec: number; downloadAllFavoritesIntervalSec: number; updateDownloadedComicsIntervalSec: number; apiDomainMode: ApiDomainMode; customApiDomain: string; shouldDownloadCover: boolean; createPdfConcurrency: number; enableMergePdf: boolean; 
 /**
@@ -323,6 +464,89 @@ export type RelatedListRespData = { id: string; author: string; name: string; im
 export type SearchResult = { searchQuery: string; total: number; content: ComicInSearch[] }
 export type SearchResultVariant = { SearchResult: SearchResult } | { Comic: Comic }
 export type SearchSort = "Latest" | "View" | "Picture" | "Like"
+/**
+ * 漫画源文件
+ */
+export type SourceFile = { 
+/**
+ * 唯一ID，同时也是文件名
+ */
+id?: string; name?: string; enabled?: boolean; 
+/**
+ * 用户填写的设置项，具体有哪些设置项由extractor的`settingsSchema`决定
+ */
+settings?: JsonValue; 
+/**
+ * extractor脚本
+ */
+script?: string; 
+/**
+ * 创建时间(unix毫秒)
+ */
+createdAt?: number; 
+/**
+ * 更新时间(unix毫秒)
+ */
+updatedAt?: number }
+export type SourceHttpBody = { json: JsonValue } | { form: { [key in string]: string } } | { text: string } | 
+/**
+ * base64编码的二进制内容
+ */
+{ bytes: string }
+/**
+ * extractor发出的http请求
+ */
+export type SourceHttpRequest = { url: string; 
+/**
+ * http方法，为空时为`GET`
+ */
+method?: string; headers?: { [key in string]: string }; 
+/**
+ * 查询参数
+ */
+query?: { [key in string]: JsonValue }; body?: SourceHttpBody | null; responseType?: SourceHttpResponseType; 
+/**
+ * 超时时间(秒)，默认30秒
+ */
+timeoutSec?: number | null }
+/**
+ * extractor收到的http响应
+ */
+export type SourceHttpResponse = { status: number; 
+/**
+ * 响应头，key为小写
+ */
+headers: { [key in string]: string }; 
+/**
+ * 重定向后的最终url
+ */
+url: string; 
+/**
+ * 根据请求的`responseType`不同，为文本字符串、JSON或base64编码的二进制字符串
+ */
+data: JsonValue; 
+/**
+ * `data`是否为成功解析的JSON
+ * `responseType`为Json但响应内容不是JSON时(接口出错时经常返回html或纯文本)，`data`为响应的原文
+ */
+isJson: boolean }
+export type SourceHttpResponseType = "text" | "json" | "bytes"
+/**
+ * 一张图片及其请求头
+ */
+export type SourceImage = { url: string; headers?: { [key in string]: string } }
+/**
+ * extractor解析出来的一页图片
+ */
+export type SourcePage = { url: string; 
+/**
+ * 重排图片分块的数量，`0`表示图片不需要重排
+ */
+blockNum?: number; 
+/**
+ * 请求这一页图片时需要携带的请求头，会覆盖`img_headers`中的同名请求头
+ */
+headers?: { [key in string]: string } }
 export type UpdateDownloadedComicsEvent = { event: "GetComicStart"; data: { total: number } } | { event: "GetComicProgress"; data: { current: number; total: number } } | { event: "CreateDownloadTasksStart"; data: { comicId: number; comicTitle: string; current: number; total: number } } | { event: "CreateDownloadTaskProgress"; data: { comicId: number; current: number } } | { event: "CreateDownloadTasksEnd"; data: { comicId: number } } | { event: "GetComicEnd" }
 export type WeeklyType = { id: string; title: string }
 

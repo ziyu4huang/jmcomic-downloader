@@ -13,6 +13,7 @@ use walkdir::WalkDir;
 use crate::{
     extensions::{AppHandleExt, WalkDirEntryExt},
     responses::{GetComicRespData, RelatedListRespData},
+    source::types::ComicSource,
     utils,
 };
 
@@ -49,9 +50,19 @@ pub struct Comic {
     pub is_downloaded: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub comic_download_dir: Option<PathBuf>,
+    /// 自定义漫画源的来源信息，只有来自自定义漫画源的漫画才有值
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<ComicSource>,
 }
 
 impl Comic {
+    /// 漫画的原始ID: 自定义漫画源的漫画为来源站点上的ID，其余为数字ID
+    pub fn original_id(&self) -> String {
+        self.source
+            .as_ref()
+            .map_or_else(|| self.id.to_string(), |source| source.comic_id.clone())
+    }
+
     #[instrument(
         level = "error",
         skip_all,
@@ -79,6 +90,7 @@ impl Comic {
                     is_cbz_exported: false,
                     is_downloaded: None,
                     chapter_download_dir: None,
+                    source_chapter_id: None,
                 };
                 Some(chapter_info)
             })
@@ -93,6 +105,7 @@ impl Comic {
                 is_cbz_exported: false,
                 is_downloaded: None,
                 chapter_download_dir: None,
+                source_chapter_id: None,
             });
         }
 
@@ -116,6 +129,7 @@ impl Comic {
             is_aids: comic.is_aids,
             is_downloaded: None,
             comic_download_dir: None,
+            source: None,
         };
 
         let id_to_dir_map = utils::create_id_to_dir_map(app)?;
@@ -282,16 +296,17 @@ impl Comic {
         }
 
         let author = self.author.join(", ");
+        let comic_id = self.original_id();
         let mut first_chapter_download_dir = None;
 
         for chapter_info in &mut self.chapter_infos {
             let chapter_title = &chapter_info.chapter_title;
 
             let dir_fmt_params = DirFmtParams {
-                comic_id: self.id,
+                comic_id: comic_id.clone(),
                 comic_title: self.name.clone(),
                 author: author.clone(),
-                chapter_id: chapter_info.chapter_id,
+                chapter_id: chapter_info.original_id(),
                 chapter_title: chapter_info.chapter_title.clone(),
                 order: chapter_info.order,
             };

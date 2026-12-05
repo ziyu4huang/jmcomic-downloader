@@ -13,6 +13,8 @@ use crate::downloader::download_manager::DownloadManager;
 use crate::errors::install_custom_eyre_handler;
 use crate::export::ComicExportLock;
 use crate::jm_client::JmClient;
+use crate::source::commands::*;
+use crate::source::http::SourceHttp;
 
 mod commands;
 mod config;
@@ -24,6 +26,7 @@ mod extensions;
 mod jm_client;
 mod logger;
 mod responses;
+mod source;
 mod types;
 mod utils;
 
@@ -69,6 +72,19 @@ pub fn run() {
             get_synced_comic_in_search,
             get_synced_comic_in_weekly,
             open_log_file,
+            list_sources,
+            save_source,
+            delete_source,
+            import_sources,
+            export_source,
+            load_source_states,
+            save_source_state,
+            source_http_request,
+            source_log,
+            sync_source_comic,
+            create_source_download_task,
+            source_cover_data_url,
+            get_cover_data_url,
         ])
         .events(tauri_specta::collect_events![
             DownloadEvent,
@@ -118,6 +134,9 @@ pub fn run() {
 
             let export_lock = ComicExportLock::new();
             app.manage(export_lock);
+
+            let source_http = SourceHttp::new();
+            app.manage(source_http);
 
             logger::init(app.handle())?;
 

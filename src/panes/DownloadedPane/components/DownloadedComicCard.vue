@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { Comic, commands } from '../../../bindings.ts'
 import { useStore } from '../../../store.ts'
 import { PhFilePdf, PhFileZip, PhFolderOpen } from '@phosphor-icons/vue'
 import { NCheckbox } from 'naive-ui'
 import IconButton from '../../../components/IconButton.vue'
+import { useSourceCover } from '../../../source/useSourceCover.ts'
 
 const store = useStore()
 
@@ -13,6 +15,13 @@ const props = defineProps<{
   handleCheckboxClick: (comic: Comic) => void
   handleContextMenu: (comic: Comic) => void
 }>()
+
+/** 来自自定义漫画源的漫画，封面由后端代为下载 */
+const isSourceComic = computed(() => props.comic.source != null)
+const sourceCover = useSourceCover(computed(() => props.comic))
+const coverSrc = computed(() =>
+  isSourceComic.value ? sourceCover.value : `https://cdn-msp3.18comic.vip/media/albums/${props.comic.id}_3x4.jpg`,
+)
 
 function pickComic() {
   store.pickedComic = props.comic
@@ -63,9 +72,11 @@ async function showComicDownloadDirInFileManager() {
       class="absolute top-3 left-3 z-1"
       :checked="checkboxChecked(comic)"
       @click="handleCheckboxClick(comic)" />
+    <div v-if="coverSrc === undefined" class="w-24 mr-4 flex-shrink-0" />
     <img
-      class="w-24 object-cover mr-4"
-      :src="`https://cdn-msp3.18comic.vip/media/albums/${comic.id}_3x4.jpg`"
+      v-else
+      class="w-24 object-cover mr-4 flex-shrink-0"
+      :src="coverSrc"
       alt=""
       :draggable="false"
       referrerpolicy="no-referrer" />

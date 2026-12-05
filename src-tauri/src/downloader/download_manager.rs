@@ -19,6 +19,7 @@ use crate::{
     downloader::{download_task::DownloadTask, download_task_state::DownloadTaskState},
     events::DownloadEvent,
     extensions::EyreReportToMessage,
+    source::download::ResolvedChapter,
     types::Comic,
 };
 
@@ -134,6 +135,43 @@ impl DownloadManager {
         )
     )]
     pub fn create_download_task(&self, comic: Comic, chapter_id: i64) -> eyre::Result<()> {
+        self.create_download_task_with_resolved(comic, chapter_id, None)
+    }
+
+    /// 为自定义漫画源的章节创建下载任务，图片链接已经解析完毕
+    #[instrument(
+        level = "error",
+        skip_all,
+        fields(
+            comic_id = comic.id,
+            comic_title = comic.name,
+            chapter_id = chapter_id
+        )
+    )]
+    pub fn create_source_download_task(
+        &self,
+        comic: Comic,
+        chapter_id: i64,
+        resolved: ResolvedChapter,
+    ) -> eyre::Result<()> {
+        self.create_download_task_with_resolved(comic, chapter_id, Some(resolved))
+    }
+
+    #[instrument(
+        level = "error",
+        skip_all,
+        fields(
+            comic_id = comic.id,
+            comic_title = comic.name,
+            chapter_id = chapter_id
+        )
+    )]
+    fn create_download_task_with_resolved(
+        &self,
+        comic: Comic,
+        chapter_id: i64,
+        resolved: Option<ResolvedChapter>,
+    ) -> eyre::Result<()> {
         use DownloadTaskState::{Downloading, Paused, Pending};
 
         let comic_title = comic.name.clone();
@@ -159,7 +197,7 @@ impl DownloadManager {
             }
         }
 
-        let task = DownloadTask::new(self.app.clone(), comic, chapter_id)
+        let task = DownloadTask::new_with_resolved(self.app.clone(), comic, chapter_id, resolved)
             .wrap_err("DownloadTask创建失败")?;
 
         tasks.insert(chapter_id, task);

@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     io::Cursor,
     ops::ControlFlow,
     path::{Path, PathBuf},
@@ -21,6 +22,7 @@ use tracing::instrument;
 use crate::{
     downloader::{download_task::DownloadTask, download_task_state::DownloadTaskState},
     extensions::{AppHandleExt, EyreReportToMessage},
+    source::{download as source_download, types::SourcePage},
     types::DownloadFormat,
     utils,
 };
@@ -32,23 +34,25 @@ pub struct DownloadImgTask {
     index: usize,
     temp_download_dir: PathBuf,
     block_num: u32,
+    /// 请求这张图片时需要携带的请求头，只有自定义漫画源的图片才会用到
+    headers: HashMap<String, String>,
 }
 
 impl DownloadImgTask {
     pub fn new(
         download_task: Arc<DownloadTask>,
-        url: String,
+        page: SourcePage,
         index: usize,
         temp_download_dir: PathBuf,
-        block_num: u32,
     ) -> Self {
         Self {
             app: download_task.app.clone(),
             download_task,
-            url,
+            url: page.url,
             index,
             temp_download_dir,
-            block_num,
+            block_num: page.block_num,
+            headers: page.headers,
         }
     }
 
@@ -128,7 +132,16 @@ impl DownloadImgTask {
 
         tracing::trace!("开始下载图片");
 
-        let (img_data, format) = match self.app.get_jm_client().get_img_data_and_format(url).await {
+        // 自定义漫画源的图片需要带上extractor提供的请求头
+        let fetch_result = match &self.download_task.resolved {
+            None => self.app.get_jm_client().get_img_data_and_format(url).await,
+            Some(resolved) => {
+                let headers = resolved.merge_headers(&self.headers);
+                source_download::fetch_img(&self.app, url, &headers).await
+            }
+        };
+
+        let (img_data, format) = match fetch_result {
             Ok(data) => data,
             Err(err) => {
                 let err_title = "下载图片失败";
