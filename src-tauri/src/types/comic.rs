@@ -91,6 +91,7 @@ impl Comic {
                     is_downloaded: None,
                     chapter_download_dir: None,
                     source_chapter_id: None,
+                    expected_img_count: None,
                 };
                 Some(chapter_info)
             })
@@ -106,6 +107,7 @@ impl Comic {
                 is_downloaded: None,
                 chapter_download_dir: None,
                 source_chapter_id: None,
+                expected_img_count: None,
             });
         }
 

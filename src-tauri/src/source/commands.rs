@@ -12,7 +12,10 @@ use crate::{
         download::{self as source_download, ResolvedChapter},
         http::{self as source_http},
         ids, store,
-        types::{SourceFile, SourceHttpRequest, SourceHttpResponse, SourceImage, SourcePage},
+        types::{
+            SourceFavoriteItem, SourceFile, SourceHttpRequest, SourceHttpResponse, SourceImage,
+            SourcePage,
+        },
     },
     types::Comic,
     utils,
@@ -289,6 +292,36 @@ pub async fn source_cover_data_url(
     cover: SourceImage,
 ) -> CommandResult<Option<String>> {
     Ok(source_download::fetch_img_data_url(&app, &source_id, &cover).await)
+}
+
+/// 读取本地收藏列表
+#[tauri::command(async)]
+#[specta::specta]
+#[instrument(level = "error", skip_all)]
+pub fn list_source_favorites(app: AppHandle) -> CommandResult<Vec<SourceFavoriteItem>> {
+    Ok(store::list_favorites(&app))
+}
+
+/// 加入本地收藏，返回更新后的收藏列表
+#[allow(clippy::needless_pass_by_value)]
+#[tauri::command(async)]
+#[specta::specta]
+#[instrument(level = "error", skip_all, fields(source_id = item.source_id, comic_id = item.comic_id))]
+pub fn add_source_favorite(app: AppHandle, item: SourceFavoriteItem) -> CommandResult<Vec<SourceFavoriteItem>> {
+    store::add_favorite(&app, item).map_err(|err| CommandError::from("加入收藏失败", err))
+}
+
+/// 移除本地收藏，返回更新后的收藏列表
+#[tauri::command(async)]
+#[specta::specta]
+#[instrument(level = "error", skip_all, fields(source_id = source_id, comic_id = comic_id))]
+pub fn remove_source_favorite(
+    app: AppHandle,
+    source_id: String,
+    comic_id: String,
+) -> CommandResult<Vec<SourceFavoriteItem>> {
+    store::remove_favorite(&app, &source_id, &comic_id)
+        .map_err(|err| CommandError::from("移除收藏失败", err))
 }
 
 /// 读取已下载漫画的本地封面，返回data url

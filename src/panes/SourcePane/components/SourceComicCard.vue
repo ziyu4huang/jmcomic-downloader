@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { NCard, NSpin, useMessage } from 'naive-ui'
+import { PhStar } from '@phosphor-icons/vue'
+import { NIcon } from 'naive-ui'
+import IconButton from '../../../components/IconButton.vue'
 import { useSourceStore } from '../../../source/sourceStore.ts'
 import type { Source, SourceComicSummary } from '../../../source/types.ts'
 
@@ -15,8 +18,12 @@ const message = useMessage()
 
 const cover = ref<string>()
 const picking = ref<boolean>(false)
+/** 收藏操作进行中，防止连点 */
+const favoriting = ref<boolean>(false)
 
 const placeholderLetter = computed(() => props.comic.title.slice(0, 1) || '漫')
+
+const favorited = computed(() => sourceStore.isFavorite(props.source.id, props.comic.id))
 
 async function loadCover() {
   if (props.comic.cover === undefined) {
@@ -42,6 +49,25 @@ async function pickComic() {
     }
   } finally {
     picking.value = false
+  }
+}
+
+async function toggleFavorite() {
+  if (favoriting.value) {
+    return
+  }
+
+  favoriting.value = true
+  try {
+    if (favorited.value) {
+      await sourceStore.removeFavorite(props.source.id, props.comic.id)
+      message.success('已取消收藏')
+    } else {
+      await sourceStore.addFavorite(props.source, props.comic)
+      message.success('已收藏')
+    }
+  } finally {
+    favoriting.value = false
   }
 }
 </script>
@@ -76,6 +102,14 @@ async function pickComic() {
             <span v-if="comic.intro" class="text-gray line-clamp-2" :title="comic.intro">{{ comic.intro }}</span>
           </div>
         </div>
+        <IconButton
+          class="flex-shrink-0 self-start"
+          :title="favorited ? '取消收藏' : '收藏'"
+          @click="toggleFavorite">
+          <n-icon :size="24" :color="favorited ? 'rgb(250, 173, 20)' : undefined">
+            <PhStar :weight="favorited ? 'fill' : 'regular'" />
+          </n-icon>
+        </IconButton>
       </div>
       <!-- 打开详情要请求来源站点的接口，需要几秒钟，明确显示出来 -->
       <div

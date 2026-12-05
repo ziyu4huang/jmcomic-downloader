@@ -72,6 +72,71 @@ defineExtractor({
     return { comics: parseCards(page), hasMore: false }
   },
 
+  /** 清单是`每周必看`分页的内容来源: 一个清单对应站内一个列表页 */
+  async lists(args, ctx) {
+    return {
+      lists: [
+        { id: 'new', title: '最新' },
+        {
+          id: 'classify',
+          title: '分类',
+          filters: [
+            {
+              key: 'region',
+              label: '地区',
+              options: [
+                { label: '全部', value: '' },
+                { label: '國漫', value: 'cn' },
+                { label: '日本', value: 'jp' },
+                { label: '韓國', value: 'kr' },
+                { label: '歐美', value: 'en' },
+              ],
+            },
+            {
+              key: 'state',
+              label: '进度',
+              options: [
+                { label: '全部', value: '' },
+                { label: '連載中', value: 'serial' },
+                { label: '已完結', value: 'pub' },
+              ],
+            },
+            {
+              key: 'type',
+              label: '题材',
+              options: [
+                { label: '全部', value: '' },
+                ...[
+                  '戀愛|lianai', '純愛|chunai', '古風|gufeng', '異能|yineng', '懸疑|xuanyi',
+                  '劇情|juqing', '科幻|kehuan', '奇幻|qihuan', '玄幻|xuanhuan', '穿越|chuanyue',
+                  '冒險|mouxian', '推理|tuili', '武俠|wuxia', '格鬥|gedou', '戰爭|zhanzheng',
+                  '熱血|rexie', '搞笑|gaoxiao', '大女主|danuzhu', '都市|dushi', '總裁|zongcai',
+                  '後宮|hougong', '日常|richang', '韓漫|hanman', '少年|shaonian', '其它|qita',
+                ].map((item) => {
+                  const [label, value] = item.split('|')
+                  return { label, value }
+                }),
+              ],
+            },
+          ],
+        },
+      ],
+    }
+  },
+
+  /** 获取清单内容: `args.filters`是各筛选项选中的值(空字符串表示全部) */
+  async list(args, ctx) {
+    const webDomain = domain(ctx.settings.webDomain)
+    const pageUrl =
+      args.listId === 'classify'
+        ? `https://${webDomain}/classify?region=${encodeURIComponent(args.filters.region ?? '')}&state=${encodeURIComponent(args.filters.state ?? '')}&type=${encodeURIComponent(args.filters.type ?? '')}&page=${args.page}`
+        : `https://${webDomain}/list/new?page=${args.page}`
+    const resp = await gkFetch(ctx, pageUrl)
+    const page = ctx.html.parse(resp.text())
+    const comics = parseCards(page)
+    return { comics, hasMore: comics.length > 0 }
+  },
+
   async comic(args, ctx) {
     const resp = await gkFetch(ctx, `https://${domain(ctx.settings.webDomain)}${args.comicId}`)
     const page = ctx.html.parse(resp.text())

@@ -4,7 +4,7 @@ use eyre::{eyre, WrapErr};
 use tauri::{AppHandle, Manager};
 use walkdir::WalkDir;
 
-use super::types::SourceFile;
+use super::types::{SourceFavoriteItem, SourceFile};
 
 fn source_dir(app: &AppHandle) -> eyre::Result<PathBuf> {
     Ok(app.path().app_data_dir()?.join("漫画源"))
@@ -196,4 +196,61 @@ pub fn save_state(app: &AppHandle, source_id: &str, state: &serde_json::Value) -
 
     let json = serde_json::to_string_pretty(state).wrap_err("将漫画源状态序列化为json失败")?;
     std::fs::write(&path, json).wrap_err(format!("写入漫画源状态文件`{}`失败", path.display()))
+}
+
+fn favorites_path(app: &AppHandle) -> eyre::Result<PathBuf> {
+    Ok(source_dir(app)?.join("favorites.json"))
+}
+
+/// 读取全部本地收藏，文件不存在或损坏时返回空列表
+pub fn list_favorites(app: &AppHandle) -> Vec<SourceFavoriteItem> {
+    let Ok(path) = favorites_path(app) else {
+        return Vec::new();
+    };
+    let Ok(json) = std::fs::read_to_string(&path) else {
+        return Vec::new();
+    };
+    match serde_json::from_str(&json) {
+        Ok(favorites) => favorites,
+        Err(err) => {
+            let err_title = "收藏文件格式不正确";
+            let message = eyre::Report::from(err)
+                .wrap_err(format!("文件: `{}`", path.display()))
+                .to_string();
+            tracing::error!(err_title, message);
+            Vec::new()
+        }
+    }
+}
+
+fn save_favorites(app: &AppHandle, favorites: &[SourceFavoriteItem]) -> eyre::Result<()> {
+    let path = favorites_path(app)?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).wrap_err(format!("创建目录`{}`失败", parent.display()))?;
+    }
+
+    let json = serde_json::to_string_pretty(favorites).wrap_err("将收藏列表序列化为json失败")?;
+    std::fs::write(&path, json).wrap_err(format!("写入收藏文件`{}`失败", path.display()))
+}
+
+/// 加入本地收藏(同一本漫画只保留一条，收藏时间刷新)，返回更新后的收藏列表
+pub fn add_favorite(app: &AppHandle, mut item: SourceFavoriteItem) -> eyre::Result<Vec<SourceFavoriteItem>> {
+    let mut favorites = list_favorites(app);
+    favorites.retain(|favorite| favorite.source_id != item.source_id || favorite.comic_id != item.comic_id);
+    if item.added_at == 0 {
+        item.added_at = super::ids::current_unix_millis()?;
+    }
+    favorites.push(item);
+    // 新收藏的排前面
+    favorites.sort_by(|a, b| b.added_at.cmp(&a.added_at));
+    save_favorites(app, &favorites)?;
+    Ok(favorites)
+}
+
+/// 移除本地收藏，返回更新后的收藏列表
+pub fn remove_favorite(app: &AppHandle, source_id: &str, comic_id: &str) -> eyre::Result<Vec<SourceFavoriteItem>> {
+    let mut favorites = list_favorites(app);
+    favorites.retain(|favorite| favorite.source_id != source_id || favorite.comic_id != comic_id);
+    save_favorites(app, &favorites)?;
+    Ok(favorites)
 }

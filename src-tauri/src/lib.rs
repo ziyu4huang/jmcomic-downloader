@@ -71,6 +71,9 @@ pub fn run() {
             get_synced_comic_in_favorite,
             get_synced_comic_in_search,
             get_synced_comic_in_weekly,
+            check_downloaded_chapters,
+            cleanup_chapter_temp_dirs,
+            get_chapter_img_counts,
             open_log_file,
             list_sources,
             save_source,
@@ -85,6 +88,9 @@ pub fn run() {
             create_source_download_task,
             source_cover_data_url,
             get_cover_data_url,
+            list_source_favorites,
+            add_source_favorite,
+            remove_source_favorite,
         ])
         .events(tauri_specta::collect_events![
             DownloadEvent,

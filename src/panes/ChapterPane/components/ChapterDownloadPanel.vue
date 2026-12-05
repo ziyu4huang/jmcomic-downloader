@@ -1,9 +1,12 @@
 <script setup lang="tsx">
 import { PartialSelectionOptions, SelectionArea, SelectionEvent } from '@viselect/vue'
 import { computed, defineComponent, nextTick, PropType, ref, watch, watchEffect, useTemplateRef } from 'vue'
-import { ChapterInfo, commands, DownloadTaskState } from '../../../bindings.ts'
+import { ChapterInfo, commands, ComicCheckReport, DownloadTaskState } from '../../../bindings.ts'
+import type { Comic } from '../../../bindings.ts'
 import { useStore } from '../../../store.ts'
 import { DropdownOption, NButton, NCheckbox, NDropdown, NRadioButton, NRadioGroup, useMessage } from 'naive-ui'
+import { PhBroom, PhMagnifyingGlass, PhWrench } from '@phosphor-icons/vue'
+import { NIcon } from 'naive-ui'
 import { ChapterPaneMode } from '../ChapterPane.vue'
 import { useSourceStore } from '../../../source/sourceStore.ts'
 
@@ -32,7 +35,16 @@ const checkedIds = ref<Set<number>>(new Set())
 const selectedIds = ref<Set<number>>(new Set())
 /** 是否正在解析自定义漫画源的图片链接 */
 const resolving = ref<boolean>(false)
+/** 是否正在检查章节下载完整性 */
+const checking = ref<boolean>(false)
+/** 最近一次检查的结果，`null`表示还没有检查过 */
+const checkReport = ref<ComicCheckReport | undefined>(undefined)
+/** 清理临时目录进行中 */
+const cleaning = ref<boolean>(false)
 const selectionAreaRef = useTemplateRef('selectionAreaRef')
+
+/** 检查结果里有问题的章节 */
+const problemChapters = computed(() => checkReport.value?.chapters.filter((chapter) => chapter.problems.length > 0) ?? [])
 
 function clearCheckedAndSelected() {
   checkedIds.value.clear()
@@ -44,6 +56,7 @@ watch(
   () => store.pickedComic,
   () => {
     clearCheckedAndSelected()
+    checkReport.value = undefined
   },
 )
 
@@ -161,23 +174,165 @@ async function downloadCheckedChapters() {
     return
   }
 
+  await downloadChapterIds(chapterIdsToDownload)
+}
+
+/** 用与本漫画匹配的方式给一组章节创建下载任务(JM直接建任务，漫画源先解析图片链接) */
+async function downloadChapterIds(chapterIds: number[]) {
+  const comic = store.pickedComic
+  if (comic === undefined) {
+    return
+  }
+
   // 自定义漫画源的章节要先用extractor解析出图片链接
-  if (store.pickedComic.source != null) {
+  if (comic.source != null) {
     if (resolving.value) {
       message.warning('正在解析图片链接，请稍后再试')
       return
     }
     resolving.value = true
     try {
-      await sourceStore.downloadChapters(store.pickedComic, chapterIdsToDownload, (text) => message.error(text))
+      await sourceStore.downloadChapters(comic, chapterIds, (text) => message.error(text))
     } finally {
       resolving.value = false
     }
     return
   }
 
-  await commands.createDownloadTasks(store.pickedComic, chapterIdsToDownload)
+  await commands.createDownloadTasks(comic, chapterIds)
 }
+
+// region 检查章节下载完整性
+/** 检查结果是否一切正常(没有问题章节，也没有遗留的临时目录) */
+const checkIsAllOk = computed(
+  () => checkReport.value !== undefined && problemChapters.value.length === 0 && (checkReport.value.tempDirs?.length ?? 0) === 0,
+)
+
+/** 检查已下载章节的完整性: 本地核对文件，缺应有图片数的章节再联网核对图片数量 */
+async function checkChapters() {
+  const comic = store.pickedComic
+  if (comic === undefined) {
+    return
+  }
+  if (checking.value) {
+    return
+  }
+
+  checking.value = true
+  try {
+    const result = await commands.checkDownloadedChapters(comic)
+    if (result.status === 'error') {
+      message.error(`${result.error.err_title}: ${result.error.message}`)
+      return
+    }
+    const report = result.data
+
+    // 元数据里没有记录应有图片数的章节(旧版本下载的)，联网核对图片数量
+    const chapterWithoutExpected = report.chapters.filter(
+      (chapter) => chapter.dirExists && chapter.expectedImgCount === null && chapter.actualImgCount !== null,
+    )
+    if (chapterWithoutExpected.length > 0) {
+      if (comic.source != null) {
+        await fillExpectedCountsFromSource(comic, chapterWithoutExpected)
+      } else {
+        await fillExpectedCountsFromJm(chapterWithoutExpected)
+      }
+    }
+
+    checkReport.value = report
+    if (problemChapters.value.length === 0 && report.tempDirs.length === 0) {
+      message.success(`检查完成: ${report.chapters.length}个章节全部完整`)
+    } else {
+      message.warning(
+        `检查完成: ${report.chapters.length - problemChapters.value.length}个章节完整，${problemChapters.value.length}个有问题`,
+      )
+    }
+  } finally {
+    checking.value = false
+  }
+}
+
+/** 用JM接口核对章节的应有图片数，结果直接写进检查报告 */
+async function fillExpectedCountsFromJm(chapters: ComicCheckReport['chapters']) {
+  const chapterIds = chapters.map((chapter) => chapter.chapterId)
+  const result = await commands.getChapterImgCounts(chapterIds)
+  if (result.status === 'error') {
+    message.warning(`核对图片数量失败: ${result.error.message}`)
+    return
+  }
+  for (const chapter of chapters) {
+    const expected = result.data[chapter.chapterId]
+    if (expected === undefined) {
+      continue
+    }
+    chapter.expectedImgCount = expected
+    if (chapter.actualImgCount !== expected) {
+      chapter.problems.push(`图片数量不符: 应有${expected}张，实际${chapter.actualImgCount}张`)
+    }
+  }
+}
+
+/** 用extractor核对章节的应有图片数(限并发)，结果直接写进检查报告 */
+async function fillExpectedCountsFromSource(comic: Comic, chapters: ComicCheckReport['chapters']) {
+  const concurrency = Math.max(1, store.config?.chapterConcurrency ?? 1)
+  let next = 0
+  const workers = Array.from({ length: Math.min(concurrency, chapters.length) }, async () => {
+    while (next < chapters.length) {
+      const chapter = chapters[next++]
+      const sourceChapterId = comic.chapterInfos.find((info) => info.chapterId === chapter.chapterId)?.sourceChapterId
+      if (sourceChapterId === undefined || sourceChapterId === null) {
+        chapter.problems.push('缺少来源站点的章节ID，无法核对图片数量')
+        continue
+      }
+      const pageCount = await sourceStore.pageCountOf(comic, sourceChapterId)
+      if (pageCount === undefined) {
+        // 获取失败不算章节有问题，只是没有核对上
+        continue
+      }
+      chapter.expectedImgCount = pageCount
+      if (chapter.actualImgCount !== pageCount) {
+        chapter.problems.push(`图片数量不符: 应有${pageCount}张，实际${chapter.actualImgCount}张`)
+      }
+    }
+  })
+  await Promise.all(workers)
+}
+
+/** 重新下载检查出问题的章节 */
+async function repairProblemChapters() {
+  const comic = store.pickedComic
+  if (comic === undefined || problemChapters.value.length === 0) {
+    return
+  }
+
+  const chapterIds = problemChapters.value.map((chapter) => chapter.chapterId)
+  await downloadChapterIds(chapterIds)
+  message.success(`已为${chapterIds.length}个不完整的章节重新创建下载任务，完成后可再点「检查」确认`)
+  // 修复的结果要重新检查才能看到，先清掉旧报告
+  checkReport.value = undefined
+}
+
+/** 清理中断下载遗留的临时目录 */
+async function cleanTempDirs() {
+  const comic = store.pickedComic
+  if (comic === undefined || checkReport.value === undefined || checkReport.value.tempDirs.length === 0) {
+    return
+  }
+
+  cleaning.value = true
+  try {
+    const result = await commands.cleanupChapterTempDirs(comic)
+    if (result.status === 'error') {
+      message.error(`${result.error.err_title}: ${result.error.message}`)
+      return
+    }
+    checkReport.value.tempDirs = []
+    message.success(`已清理${result.data}个临时目录`)
+  } finally {
+    cleaning.value = false
+  }
+}
+// endregion
 
 function getChapterState(chapter: ChapterInfo): State {
   return store.progresses.get(chapter.chapterId)?.state ?? 'Idle'
@@ -240,10 +395,63 @@ const ChapterCheckbox = defineComponent({
         <n-radio-button value="download">下载</n-radio-button>
         <n-radio-button value="export">导出</n-radio-button>
       </n-radio-group>
+      <n-button size="small" :loading="checking" @click="checkChapters">
+        <template #icon>
+          <n-icon size="18">
+            <PhMagnifyingGlass />
+          </n-icon>
+        </template>
+        检查
+      </n-button>
       <n-button class="ml-auto" size="small" @click="props.reload">刷新</n-button>
       <n-button size="small" type="primary" :loading="resolving" @click="downloadCheckedChapters">
         下载勾选章节
       </n-button>
+    </div>
+
+    <!-- 检查结果 -->
+    <div v-if="checkReport !== undefined" class="mx-2 mt-2 border border-solid rounded-md p-2 flex flex-col gap-1"
+      :class="checkIsAllOk ? 'border-green/50 bg-green/5' : 'border-orange/60 bg-orange/5'">
+      <div class="flex items-center gap-2 select-none">
+        <span v-if="checkIsAllOk" class="text-green">检查完成: {{ checkReport.chapters.length }}个章节全部完整</span>
+        <span v-else class="text-orange">
+          检查完成: {{ checkReport.chapters.length - problemChapters.length }}个章节完整，{{ problemChapters.length }}个有问题
+        </span>
+        <n-button
+          v-if="checkReport.tempDirs.length > 0"
+          size="tiny"
+          type="warning"
+          secondary
+          :loading="cleaning"
+          @click="cleanTempDirs">
+          <template #icon>
+            <n-icon size="16">
+              <PhBroom />
+            </n-icon>
+          </template>
+          清理{{ checkReport.tempDirs.length }}个中断下载的临时目录
+        </n-button>
+        <n-button
+          v-if="problemChapters.length > 0"
+          class="ml-auto"
+          size="tiny"
+          type="primary"
+          :loading="resolving"
+          @click="repairProblemChapters">
+          <template #icon>
+            <n-icon size="16">
+              <PhWrench />
+            </n-icon>
+          </template>
+          修复这{{ problemChapters.length }}个章节
+        </n-button>
+      </div>
+      <div v-if="problemChapters.length > 0" class="flex flex-col gap-row-1 select-none">
+        <div v-for="chapter in problemChapters" :key="chapter.chapterId" class="text-sm">
+          <span class="text-red">{{ chapter.chapterTitle }}</span>
+          <span class="text-gray">　{{ chapter.problems.join('；') }}</span>
+        </div>
+      </div>
     </div>
 
     <SelectionArea ref="selectionAreaRef" :options="selectionOptions" @move="updateSelectedIds" @start="unselectAll" />

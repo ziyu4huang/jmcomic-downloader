@@ -64,6 +64,25 @@ export interface SourceSearchResult {
   hasMore: boolean
 }
 
+/** 清单里的一项筛选(界面上是一个下拉框) */
+export interface SourceListFilterDef {
+  key: string
+  label: string
+  options: { label: string; value: string }[]
+  /** 默认选中的值 */
+  default?: string
+}
+
+/** extractor声明的一个清单(最新、分类、排行榜等) */
+export interface SourceListDef {
+  id: string
+  title: string
+  /** 该清单支持的筛选项，选定后会传给`list()` */
+  filters?: SourceListFilterDef[]
+}
+
+/** 一个章节的图片列表 */
+
 export interface SourceChapter {
   id: string
   title: string
@@ -90,7 +109,7 @@ export interface SourcePagesResult {
   headers: Record<string, string>
 }
 
-export type ExtractorFnName = 'search' | 'latest' | 'comic' | 'chapters' | 'pages'
+export type ExtractorFnName = 'search' | 'latest' | 'comic' | 'chapters' | 'pages' | 'lists' | 'list'
 
 /** 补上用户没有填写的设置项的默认值 */
 export function mergeSettings(schema: SettingSchemaItem[], settings: Record<string, unknown>): Record<string, unknown> {

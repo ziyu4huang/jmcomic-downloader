@@ -68,6 +68,24 @@ pub struct SourceImage {
     pub headers: HashMap<String, String>,
 }
 
+/// 本地收藏的一本漫画(自定义漫画源没有网站收藏时，收藏保存在本地)
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceFavoriteItem {
+    pub source_id: String,
+    pub source_name: String,
+    /// 漫画在来源站点中的ID
+    pub comic_id: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
+    /// 收藏时的封面地址，打开漫画时会重新获取详情
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover: Option<SourceImage>,
+    /// 收藏时间(unix毫秒)
+    pub added_at: u64,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum SourceHttpResponseType {

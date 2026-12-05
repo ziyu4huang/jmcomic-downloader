@@ -156,4 +156,33 @@ for (const template of templateMetas) {
       console.log(`[${template.id}] latest: ${latest.data.comics.length}条 ${Math.round(latest.elapsedMs)}ms`)
     }
   })
+
+  test(`${template.defaultName}: lists → list`, { skip }, async () => {
+    const meta = await host.describe(script)
+    assert.equal(meta.ok, true, `describe失败: ${meta.error}`)
+    if (!meta.data.functions.includes('lists')) {
+      console.log(`[${template.id}] 没有实现lists，跳过`)
+      return
+    }
+    const settings = mergeSettings(meta.data.settingsSchema, {})
+    const input = () => ({ sourceId: `live-${template.id}`, script, settings })
+
+    const defs = await host.listDefs(input())
+    assert.equal(defs.ok, true, `获取清单失败: ${defs.error}`)
+    assert.ok(defs.data.length > 0, '清单列表为空')
+    console.log(`[${template.id}] lists: ${defs.data.map((list) => list.title).join('、')}`)
+
+    // 用默认筛选取第一个清单的第1页
+    const first = defs.data[0]
+    const filters: Record<string, string> = {}
+    for (const filter of first.filters ?? []) {
+      filters[filter.key] = filter.default ?? filter.options[0]?.value ?? ''
+    }
+    const outcome = await host.list(input(), first.id, 1, filters)
+    assert.equal(outcome.ok, true, `获取清单内容失败: ${outcome.error}`)
+    assert.ok(outcome.data.comics.length > 0, `清单${first.title}的内容为空`)
+    console.log(
+      `[${template.id}] list(${first.id}): ${outcome.data.comics.length}条, hasMore=${outcome.data.hasMore}, 第一条: ${outcome.data.comics[0].title}`,
+    )
+  })
 }

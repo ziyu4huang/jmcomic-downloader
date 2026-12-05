@@ -45,6 +45,17 @@ watchEffect(() => {
   }
 })
 
+// 本地库存的统计: 漫画总数、章节总数与已下载的章节数
+const totalChapters = computed<number>(() =>
+  store.downloadedComics.reduce((sum, comic) => sum + comic.chapterInfos.length, 0),
+)
+const downloadedChapterCount = computed<number>(() =>
+  store.downloadedComics.reduce(
+    (sum, comic) => sum + comic.chapterInfos.filter((chapter) => chapter.isDownloaded === true).length,
+    0,
+  ),
+)
+
 watch(currentPage, () => {
   selectedIds.value.clear()
   checkedIds.value.clear()
@@ -255,6 +266,13 @@ function useDropdown() {
         <div>左键拖动进行框选，右键打开菜单</div>
         <div>右边的按钮作用于勾选项</div>
       </div>
+      <span class="text-sm text-gray">
+        共 {{ store.downloadedComics.length }} 部漫画，已下载
+        <span :class="downloadedChapterCount < totalChapters ? 'text-red' : 'text-green'">
+          {{ downloadedChapterCount }}/{{ totalChapters }}
+        </span>
+        话
+      </span>
       <n-button class="ml-auto" type="primary" size="small" @click="exportCbz">导出cbz</n-button>
       <n-button type="primary" size="small" @click="exportPdf">导出pdf</n-button>
     </div>

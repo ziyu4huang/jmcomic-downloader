@@ -29,6 +29,8 @@ export const API_DOC: ApiDocSection[] = [
       '  async pages(args, ctx) {}, // 必需',
       '  async latest(args, ctx) {}, // 可选: 实现后搜索栏旁会多一个`最新`按钮',
       '  async chapters(args, ctx) {}, // 可选: 只刷新章节列表(刷新按钮会优先用它)',
+      '  async lists(args, ctx) {}, // 可选: 声明清单(最新/分类/排行榜等)，`每周必看`分页会展示',
+      '  async list(args, ctx) {}, // 可选: 与lists成对出现，获取清单内容',
       '})',
     ],
   },
@@ -37,6 +39,8 @@ export const API_DOC: ApiDocSection[] = [
     lines: [
       'search   参数 { keyword, page }       返回 { comics: [{ id, title, cover?, coverHeaders?, author?, status?, intro? }], hasMore }',
       'latest   参数 { page }                返回值与search相同',
+      'lists    参数 {}                      返回 { lists: [{ id, title, filters?: [{ key, label, options: [{ label, value }], default? }] }] }',
+      'list     参数 { listId, page, filters }  返回值与search相同(filters是各筛选项当前选中的值)',
       'comic    参数 { comicId }             返回 { id, title, cover?, coverHeaders?, author?, intro?, chapters: [{ id, title, order? }] }',
       'chapters 参数 { comicId }             返回 { chapters: [{ id, title, order? }] }',
       'pages    参数 { comicId, chapterId }  返回 { pages: [{ url, blockNum?, headers? }], headers? }  (pages里也可以直接写字符串形式的图片地址)',

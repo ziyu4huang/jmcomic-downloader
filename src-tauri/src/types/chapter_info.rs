@@ -28,6 +28,9 @@ pub struct ChapterInfo {
     /// 章节在自定义漫画源的来源站点中的ID，只有来自自定义漫画源的章节才有值
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_chapter_id: Option<String>,
+    /// 下载完成时的图片总数，用来检查章节是否下载完整(旧版本下载的章节没有这个值)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_img_count: Option<u32>,
 }
 
 impl ChapterInfo {

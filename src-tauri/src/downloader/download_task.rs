@@ -239,7 +239,10 @@ impl DownloadTask {
             return;
         }
 
-        if let Err(err) = self.chapter_info.save_chapter_metadata() {
+        // 把下载完成时的图片总数记进章节元数据，之后`检查`功能靠它判断章节是否完整
+        let mut chapter_meta = self.chapter_info.as_ref().clone();
+        chapter_meta.expected_img_count = Some(total_img_count);
+        if let Err(err) = chapter_meta.save_chapter_metadata() {
             let err_title = "保存章节元数据失败";
             let message = err.to_message();
             tracing::error!(err_title, message);

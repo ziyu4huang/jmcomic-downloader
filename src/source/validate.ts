@@ -6,6 +6,7 @@ import type {
   SourceChapter,
   SourceComicDetail,
   SourceComicSummary,
+  SourceListDef,
   SourcePagesResult,
   SourceSearchResult,
 } from './types.ts'
@@ -170,8 +171,8 @@ function coerceAuthor(value: unknown): string | undefined {
   return coerceString(value)
 }
 
-/** 校验`search`/`latest`的返回值 */
-export function validateSearchResult(value: unknown, fnName: 'search' | 'latest'): SourceSearchResult {
+/** 校验`search`/`latest`/`list`的返回值 */
+export function validateSearchResult(value: unknown, fnName: 'search' | 'latest' | 'list'): SourceSearchResult {
   const result = requireObject(value, `\`${fnName}()\`的返回值`)
   if (!Array.isArray(result.comics)) {
     throw new ExtractorOutputError(`\`${fnName}()\`的返回值缺少\`comics\`数组，实际是${typeOf(result.comics)}`)
@@ -183,6 +184,59 @@ export function validateSearchResult(value: unknown, fnName: 'search' | 'latest'
     ),
     hasMore: result.hasMore === undefined ? result.comics.length > 0 : result.hasMore === true,
   }
+}
+
+/** 校验`lists`的返回值 */
+export function validateListDefs(value: unknown): SourceListDef[] {
+  const result = requireObject(value, '`lists()`的返回值')
+  if (!Array.isArray(result.lists)) {
+    throw new ExtractorOutputError(`\`lists()\`的返回值缺少\`lists\`数组，实际是${typeOf(result.lists)}`)
+  }
+
+  return result.lists.map((list, index) => {
+    const where = `\`lists()\`返回的\`lists[${index}]\``
+    const listObject = requireObject(list, where)
+    const id = requireString(listObject.id, `${where}的\`id\``)
+    const title = requireString(listObject.title, `${where}(id为\`${id}\`)的\`title\``)
+
+    const filters = (Array.isArray(listObject.filters) ? listObject.filters : []).map((filter, filterIndex) => {
+      const filterWhere = `${where}的\`filters[${filterIndex}]\``
+      const filterObject = requireObject(filter, filterWhere)
+      const key = requireString(filterObject.key, `${filterWhere}的\`key\``)
+      const label = requireString(filterObject.label, `${filterWhere}(key为\`${key}\`)的\`label\``)
+      if (!Array.isArray(filterObject.options)) {
+        throw new ExtractorOutputError(`${filterWhere}(key为\`${key}\`)缺少\`options\`数组`)
+      }
+      const options = filterObject.options.map((option, optionIndex) => {
+        const optionObject = requireObject(option, `${filterWhere}的\`options[${optionIndex}]\``)
+        const optionLabel = requireString(optionObject.label, `${filterWhere}的\`options[${optionIndex}]\`的\`label\``)
+        // 筛选值允许空字符串(常用来表示`全部`)
+        const optionValue = optionObject.value
+        if (typeof optionValue !== 'string' && typeof optionValue !== 'number') {
+          throw new ExtractorOutputError(
+            `${filterWhere}的\`options[${optionIndex}]\`的\`value\`应该是字符串，实际是${typeOf(optionValue)}`,
+          )
+        }
+        return {
+          label: optionLabel,
+          value: String(optionValue),
+        }
+      })
+      const filterDefault = coerceString(filterObject.default)
+      return {
+        key,
+        label,
+        options,
+        default: filterDefault ?? options[0]?.value,
+      }
+    })
+
+    return {
+      id,
+      title,
+      filters: filters.length > 0 ? filters : undefined,
+    }
+  })
 }
 
 function validateChapters(value: unknown, where: string): SourceChapter[] {

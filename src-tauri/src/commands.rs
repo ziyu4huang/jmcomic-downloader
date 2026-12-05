@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 use std::{
+    collections::{HashMap, HashSet},
     fs::File,
     io::{BufRead, BufReader},
     path::{Path, PathBuf},
@@ -24,8 +25,9 @@ use crate::events::{DownloadAllFavoritesEvent, UpdateDownloadedComicsEvent};
 use crate::extensions::{AppHandleExt, EyreReportToMessage, WalkDirEntryExt};
 use crate::responses::{GetUserProfileRespData, GetWeeklyInfoRespData};
 use crate::types::{
-    ChapterInfo, Comic, ComicInFavorite, ComicInSearch, ComicInWeekly, FavoriteSort,
-    GetFavoriteResult, GetWeeklyResult, LogMetadata, SearchResultVariant, SearchSort,
+    check_downloaded_chapters_inner, ChapterInfo, Comic, ComicCheckReport, ComicInFavorite,
+    ComicInSearch, ComicInWeekly, FavoriteSort, GetFavoriteResult, GetWeeklyResult, LogMetadata,
+    SearchResultVariant, SearchSort,
 };
 use crate::{export, logger, utils};
 
@@ -835,6 +837,122 @@ pub fn get_synced_comic_in_weekly(
     comic.update_fields(&id_to_dir_map);
 
     Ok(comic)
+}
+
+/// 检查一本漫画已下载章节的完整性(目录、图片数量、空文件、遗留的临时目录)
+#[allow(clippy::needless_pass_by_value)]
+#[tauri::command(async)]
+#[specta::specta]
+#[instrument(level = "error", skip_all, fields(comic_id = comic.id, comic_title = comic.name))]
+pub fn check_downloaded_chapters(app: AppHandle, mut comic: Comic) -> CommandResult<ComicCheckReport> {
+    comic
+        .ensure_download_dir_fields(&app)
+        .map_err(|err| CommandError::from("检查章节下载完整性失败", err))?;
+
+    check_downloaded_chapters_inner(&comic)
+        .map_err(|err| CommandError::from("检查章节下载完整性失败", err))
+}
+
+/// 清理中断下载遗留的临时目录，正在下载的章节的临时目录会跳过，返回清理掉的目录数
+#[allow(clippy::needless_pass_by_value)]
+#[tauri::command(async)]
+#[specta::specta]
+#[instrument(level = "error", skip_all, fields(comic_id = comic.id, comic_title = comic.name))]
+pub fn cleanup_chapter_temp_dirs(app: AppHandle, mut comic: Comic) -> CommandResult<usize> {
+    comic
+        .ensure_download_dir_fields(&app)
+        .map_err(|err| CommandError::from("清理临时目录失败", err))?;
+
+    let comic_download_dir = comic
+        .comic_download_dir
+        .clone()
+        .ok_or_else(|| eyre!("`comic_download_dir`字段为`None`"))
+        .map_err(|err| CommandError::from("清理临时目录失败", err))?;
+
+    // 正在下载的章节(排队中、下载中、已暂停)的临时目录不能动
+    let active_chapter_dirs: HashSet<PathBuf> = {
+        use crate::downloader::download_task_state::DownloadTaskState;
+        let download_manager = app.get_download_manager();
+        let tasks = download_manager.download_tasks.read();
+        tasks
+            .iter()
+            .filter(|(chapter_id, task)| {
+                comic.chapter_infos.iter().any(|chapter| &chapter.chapter_id == *chapter_id)
+                    && matches!(
+                        *task.state_sender.borrow(),
+                        DownloadTaskState::Pending | DownloadTaskState::Downloading | DownloadTaskState::Paused
+                    )
+            })
+            .filter_map(|(_, task)| task.chapter_info.chapter_download_dir.clone())
+            .collect()
+    };
+
+    let mut cleaned = 0usize;
+    let entries = std::fs::read_dir(&comic_download_dir)
+        .wrap_err(format!("读取目录`{}`失败", comic_download_dir.display()))
+        .map_err(|err| CommandError::from("清理临时目录失败", err))?;
+    for entry in entries.filter_map(Result::ok) {
+        let path = entry.path();
+        let is_temp_dir = entry.file_name().to_string_lossy().starts_with(".下载中-");
+        if !is_temp_dir || !path.is_dir() || active_chapter_dirs.contains(&path) {
+            continue;
+        }
+        if let Err(err) = std::fs::remove_dir_all(&path) {
+            let err_title = "删除临时目录失败";
+            let message = eyre::Report::from(err)
+                .wrap_err(format!("目录: `{}`", path.display()))
+                .to_message();
+            tracing::error!(err_title, message);
+            continue;
+        }
+        cleaned += 1;
+        tracing::debug!("已删除临时目录`{}`", path.display());
+    }
+
+    Ok(cleaned)
+}
+
+/// 批量获取JM章节的应有图片数(只统计下载管线会下载的webp和gif图片)
+/// 单个章节获取失败时跳过(结果里没有该章节)，由前端决定如何处理
+#[allow(clippy::needless_pass_by_value)]
+#[tauri::command(async)]
+#[specta::specta]
+#[instrument(level = "error", skip_all)]
+pub async fn get_chapter_img_counts(
+    app: AppHandle,
+    chapter_ids: Vec<i64>,
+) -> CommandResult<HashMap<i64, u32>> {
+    let jm_client = app.get_jm_client().inner().clone();
+    let mut result = HashMap::new();
+    // JM接口对频率敏感，一个一个来
+    for chapter_id in chapter_ids {
+        match jm_client.get_chapter(chapter_id).await {
+            Ok(chapter_resp_data) => {
+                let count = chapter_resp_data
+                    .images
+                    .iter()
+                    .filter(|filename| {
+                        let ext = Path::new(filename.as_str())
+                            .extension()
+                            .and_then(|ext| ext.to_str())
+                            .map(str::to_lowercase)
+                            .unwrap_or_default();
+                        ext == "webp" || ext == "gif"
+                    })
+                    .count() as u32;
+                result.insert(chapter_id, count);
+            }
+            Err(err) => {
+                let err_title = "获取章节图片数失败";
+                let message = err
+                    .wrap_err(format!("章节ID: `{chapter_id}`"))
+                    .to_message();
+                tracing::warn!(err_title, message);
+            }
+        }
+    }
+
+    Ok(result)
 }
 
 #[allow(clippy::needless_pass_by_value)]

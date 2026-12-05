@@ -28,6 +28,13 @@ function pickComic() {
   store.currentTabName = 'chapter'
 }
 
+/** 这本漫画的章节下载进度: 已下载/总章节数 */
+const chapterProgress = computed(() => {
+  const total = props.comic.chapterInfos.length
+  const downloaded = props.comic.chapterInfos.filter((chapter) => chapter.isDownloaded === true).length
+  return { total, downloaded }
+})
+
 async function exportCbz() {
   store.progressesPaneTabName = 'export'
   const result = await commands.exportCbz(props.comic)
@@ -87,6 +94,9 @@ async function showComicDownloadDirInFileManager() {
         {{ comic.name }}
       </span>
       <span class="text-red">作者：{{ comic.author }}</span>
+      <span class="text-sm" :class="chapterProgress.downloaded < chapterProgress.total ? 'text-orange' : 'text-green'">
+        已下载 {{ chapterProgress.downloaded }}/{{ chapterProgress.total }} 话
+      </span>
       <div class="flex mt-auto gap-col-2">
         <IconButton title="打开下载目录" @click="showComicDownloadDirInFileManager">
           <PhFolderOpen :size="24" />

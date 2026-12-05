@@ -225,6 +225,40 @@ async getSyncedComicInWeekly(comic: ComicInWeekly) : Promise<Result<ComicInWeekl
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * 检查一本漫画已下载章节的完整性(目录、图片数量、空文件、遗留的临时目录)
+ */
+async checkDownloadedChapters(comic: Comic) : Promise<Result<ComicCheckReport, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("check_downloaded_chapters", { comic }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * 清理中断下载遗留的临时目录，正在下载的章节的临时目录会跳过，返回清理掉的目录数
+ */
+async cleanupChapterTempDirs(comic: Comic) : Promise<Result<number, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("cleanup_chapter_temp_dirs", { comic }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * 批量获取JM章节的应有图片数(只统计下载管线会下载的webp和gif图片)
+ * 单个章节获取失败时跳过(结果里没有该章节)，由前端决定如何处理
+ */
+async getChapterImgCounts(chapterIds: number[]) : Promise<Result<{ [key in number]: number }, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("get_chapter_img_counts", { chapterIds }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async openLogFile(path: string) : Promise<Result<LogMetadata[], CommandError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("open_log_file", { path }) };
@@ -352,6 +386,39 @@ async getCoverDataUrl(comicDownloadDir: string) : Promise<Result<string | null, 
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+/**
+ * 读取本地收藏列表
+ */
+async listSourceFavorites() : Promise<Result<SourceFavoriteItem[], CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("list_source_favorites") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * 加入本地收藏，返回更新后的收藏列表
+ */
+async addSourceFavorite(item: SourceFavoriteItem) : Promise<Result<SourceFavoriteItem[], CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("add_source_favorite", { item }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * 移除本地收藏，返回更新后的收藏列表
+ */
+async removeSourceFavorite(sourceId: string, comicId: string) : Promise<Result<SourceFavoriteItem[], CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("remove_source_favorite", { sourceId, comicId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
 }
 }
 
@@ -386,6 +453,30 @@ export type CategoryInWeeklyInfo = { id: string; title: string; time: string }
 export type CategoryRespData = { id: string | null; title: string | null }
 export type CategorySub = { id: string | null; title: string | null }
 export type CategorySubRespData = { id: string | null; title: string | null }
+/**
+ * 一个已下载章节的检查结果
+ */
+export type ChapterCheckReport = { chapterId: number; chapterTitle: string; 
+/**
+ * 章节目录是否存在
+ */
+dirExists: boolean; 
+/**
+ * 实际的图片文件数(按`0001.jpg`这类序号文件名统计)，目录不存在时为`None`
+ */
+actualImgCount: number | null; 
+/**
+ * 元数据里记录的应有图片数，旧版本下载的章节没有记录，为`None`
+ */
+expectedImgCount: number | null; 
+/**
+ * 0字节或内容不是图片的文件数
+ */
+brokenImgCount: number; 
+/**
+ * 检查出的问题描述，章节完好时为空
+ */
+problems: string[] }
 export type ChapterInfo = { chapterId: number; chapterTitle: string; order: number; 
 /**
  * 是否曾导出过 PDF
@@ -398,12 +489,24 @@ isCbzExported: boolean; isDownloaded?: boolean | null; chapterDownloadDir?: stri
 /**
  * 章节在自定义漫画源的来源站点中的ID，只有来自自定义漫画源的章节才有值
  */
-sourceChapterId?: string | null }
+sourceChapterId?: string | null; 
+/**
+ * 下载完成时的图片总数，用来检查章节是否下载完整(旧版本下载的章节没有这个值)
+ */
+expectedImgCount?: number | null }
 export type Comic = { id: number; name: string; addtime: string; description: string; total_views: string; likes: string; chapterInfos: ChapterInfo[]; series_id: string; comment_total: string; author: string[]; tags: string[]; works: string[]; actors: string[]; related_list: RelatedListRespData[]; liked: boolean; is_favorite: boolean; is_aids: boolean; isDownloaded?: boolean | null; comicDownloadDir?: string | null; 
 /**
  * 自定义漫画源的来源信息，只有来自自定义漫画源的漫画才有值
  */
 source?: ComicSource | null }
+/**
+ * 一本漫画的检查结果
+ */
+export type ComicCheckReport = { chapters: ChapterCheckReport[]; 
+/**
+ * 遗留的未完成下载临时目录(`.下载中-`开头)，可能是中断的下载留下的
+ */
+tempDirs: string[] }
 export type ComicInFavorite = { id: number; author: string; description: string | null; name: string; latestEp: string | null; latestEpAid: string | null; image: string; category: CategoryRespData; categorySub: CategorySubRespData; isDownloaded: boolean; comicDownloadDir: string }
 export type ComicInSearch = { id: number; author: string; name: string; image: string; category: CategoryRespData; categorySub: CategorySubRespData; liked: boolean; isFavorite: boolean; updateAt: number; isDownloaded: boolean; comicDownloadDir: string }
 export type ComicInWeekly = { id: number; author: string; description: string; name: string; image: string; category: Category; category_sub: CategorySub; liked: boolean; is_favorite: boolean; update_at: number; is_downloaded: boolean; comic_download_dir: string }
@@ -464,6 +567,22 @@ export type RelatedListRespData = { id: string; author: string; name: string; im
 export type SearchResult = { searchQuery: string; total: number; content: ComicInSearch[] }
 export type SearchResultVariant = { SearchResult: SearchResult } | { Comic: Comic }
 export type SearchSort = "Latest" | "View" | "Picture" | "Like"
+/**
+ * 本地收藏的一本漫画(自定义漫画源没有网站收藏时，收藏保存在本地)
+ */
+export type SourceFavoriteItem = { sourceId: string; sourceName: string; 
+/**
+ * 漫画在来源站点中的ID
+ */
+comicId: string; title: string; author?: string | null; 
+/**
+ * 收藏时的封面地址，打开漫画时会重新获取详情
+ */
+cover?: SourceImage | null; 
+/**
+ * 收藏时间(unix毫秒)
+ */
+addedAt: number }
 /**
  * 漫画源文件
  */

@@ -16,11 +16,19 @@ import type {
   WorkerFnName,
   WorkerToHostMessage,
 } from './protocol.ts'
-import type { ExtractorMeta, SourceChapter, SourceComicDetail, SourcePagesResult, SourceSearchResult } from './types.ts'
+import type {
+  ExtractorMeta,
+  SourceChapter,
+  SourceComicDetail,
+  SourceListDef,
+  SourcePagesResult,
+  SourceSearchResult,
+} from './types.ts'
 import {
   ExtractorOutputError,
   validateChaptersResult,
   validateComicDetail,
+  validateListDefs,
   validateMeta,
   validatePages,
   validateSearchResult,
@@ -129,6 +137,23 @@ export class ExtractorHost {
   async latest(input: InvokeInput, page: number): Promise<InvokeOutcome<SourceSearchResult>> {
     const outcome = await this.invoke(input, 'latest', { page })
     return check(outcome, (data) => validateSearchResult(data, 'latest'))
+  }
+
+  /** 获取extractor声明的清单(最新、分类、排行榜等)，只有实现了`lists()`的漫画源才有 */
+  async listDefs(input: InvokeInput): Promise<InvokeOutcome<SourceListDef[]>> {
+    const outcome = await this.invoke(input, 'lists')
+    return check(outcome, validateListDefs)
+  }
+
+  /** 获取一个清单的内容，`filters`是用户在清单的筛选项里选中的值 */
+  async list(
+    input: InvokeInput,
+    listId: string,
+    page: number,
+    filters: Record<string, string>,
+  ): Promise<InvokeOutcome<SourceSearchResult>> {
+    const outcome = await this.invoke(input, 'list', { listId, page, filters })
+    return check(outcome, (data) => validateSearchResult(data, 'list'))
   }
 
   async comic(input: InvokeInput, comicId: string): Promise<InvokeOutcome<SourceComicDetail>> {

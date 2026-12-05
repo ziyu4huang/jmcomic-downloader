@@ -1,15 +1,24 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { commands, FavoriteSort } from '../bindings.ts'
-import { NButton, NPagination, NSelect, NTooltip, SelectProps, useMessage } from 'naive-ui'
+import { NButton, NEmpty, NPagination, NSelect, NTooltip, SelectProps, useMessage } from 'naive-ui'
 import ComicCard from '../components/ComicCard.vue'
-import { useStore } from '../store.ts'
 import DownloadAllFavoriteButton from '../components/DownloadAllFavoriteButton.vue'
+import SourceSwitcher from './components/SourceSwitcher.vue'
+import SourceComicCard from './SourcePane/components/SourceComicCard.vue'
+import { useStore } from '../store.ts'
+import { useSourceStore } from '../source/sourceStore.ts'
+import type { SourceComicSummary } from '../source/types.ts'
 
 const store = useStore()
 
+const sourceStore = useSourceStore()
+
 const message = useMessage()
 
+const isJm = computed(() => sourceStore.browseSourceIsJm)
+
+// region 内置JM的收藏夹
 const sortOptions: SelectProps['options'] = [
   { label: '收藏时间', value: 'FavoriteTime' },
   { label: '更新时间', value: 'UpdateTime' },
@@ -36,19 +45,24 @@ const folderOptions = computed<SelectProps['options']>(() => [
 ])
 
 watch(
-  () => store.userProfile,
-  async () => {
-    if (store.userProfile === undefined) {
+  [() => store.userProfile, isJm],
+  async ([userProfile, isJmValue], [oldUserProfile]) => {
+    if (!isJmValue) {
+      return
+    }
+    if (userProfile === undefined) {
       store.getFavoriteResult = undefined
       return
     }
-    await getFavourite(0, 1, 'FavoriteTime')
+    // 登录状态变化或第一次切到内置JM时都刷新收藏夹
+    if (userProfile !== oldUserProfile || store.getFavoriteResult === undefined) {
+      await getFavourite(0, 1, 'FavoriteTime')
+    }
   },
-  { immediate: true },
+  { immediate: true, deep: true },
 )
 
 async function getFavourite(folderId: number, page: number, sort: FavoriteSort) {
-  console.log(folderId, page, sort)
   folderIdSelected.value = folderId
   sortSelected.value = sort
   pageSelected.value = page
@@ -69,10 +83,29 @@ async function syncFavoriteFolder() {
   await getFavourite(0, 1, 'FavoriteTime')
   message.success('收藏夹已同步')
 }
+// endregion
+
+// region 自定义漫画源的本地收藏
+/** 收藏项转换成漫画卡片需要的概要信息 */
+function favoriteToSummary(favorite: (typeof sourceStore.favorites)[number]): SourceComicSummary {
+  return {
+    id: favorite.comicId,
+    title: favorite.title,
+    cover: favorite.cover?.url,
+    coverHeaders: favorite.cover?.headers,
+    author: favorite.author ?? undefined,
+  }
+}
+
+const sourceFavorites = computed(() =>
+  sourceStore.favorites.filter((favorite) => favorite.sourceId === sourceStore.browseSourceId),
+)
+// endregion
 </script>
 
 <template>
-  <div class="h-full flex flex-col gap-2">
+  <!-- 内置JM的收藏夹 -->
+  <div v-if="isJm" class="h-full flex flex-col gap-2">
     <div v-if="store.getFavoriteResult !== undefined" class="flex box-border px-2 pt-2">
       <n-select
         v-model:value="folderIdSelected"
@@ -121,5 +154,28 @@ async function syncFavoriteFolder() {
       :page-count="favoritePageCount"
       :page="pageSelected"
       @update:page="getFavourite(folderIdSelected, $event, sortSelected)" />
+  </div>
+
+  <!-- 自定义漫画源的本地收藏 -->
+  <div v-else class="h-full flex flex-col">
+    <div class="box-border px-2 pt-2">
+      <source-switcher />
+    </div>
+
+    <n-empty
+      v-if="sourceStore.browseSource === undefined"
+      class="p-4"
+      description="请先在`漫画源管理`里启用一个漫画源" />
+    <n-empty
+      v-else-if="sourceFavorites.length === 0"
+      class="p-4"
+      description="还没有收藏，在搜索或每周必看里点漫画卡片右上角的星号收藏" />
+    <div v-else class="flex flex-col gap-row-2 overflow-auto box-border px-2 pt-2">
+      <SourceComicCard
+        v-for="summary in sourceFavorites.map(favoriteToSummary)"
+        :key="summary.id"
+        :source="sourceStore.browseSource"
+        :comic="summary" />
+    </div>
   </div>
 </template>

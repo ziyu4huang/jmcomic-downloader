@@ -130,7 +130,7 @@ function handleDownloadClick() {
   <n-popconfirm :positive-text="null" :negative-text="null" v-model:show="popConfirmShowing">
     <div class="flex flex-col">
       <div>下载整个收藏夹是个大任务</div>
-      <div>为了减轻禁漫服务器压力</div>
+      <div>为了减轻漫画站点服务器的压力</div>
       <div>将自动调整配置中的下载间隔</div>
       <div>
         <span>之后你随时可以在右上角的</span>

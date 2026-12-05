@@ -153,6 +153,26 @@ test('校验: 返回值不符合要求时，提示里要指出是哪个函数的
       call: (host, input) => host.pages(input(), '1', '1'),
       pattern: /`pages\(\)`返回的`pages\[0\]`的`blockNum`应该是非负数字/,
     },
+    {
+      script: `defineExtractor({ async search() {}, async comic() {}, async pages() {}, async lists() { return { lists: "x" } } })`,
+      call: (host, input) => host.listDefs(input()),
+      pattern: /`lists\(\)`的返回值缺少`lists`数组，实际是字符串/,
+    },
+    {
+      script: `defineExtractor({ async search() {}, async comic() {}, async pages() {}, async lists() { return { lists: [{ id: "a" }] } } })`,
+      call: (host, input) => host.listDefs(input()),
+      pattern: /`lists\(\)`返回的`lists\[0\]`\(id为`a`\)的`title`/,
+    },
+    {
+      script: `defineExtractor({ async search() {}, async comic() {}, async pages() {}, async lists() { return { lists: [{ id: "a", title: "A", filters: [{ key: "k", label: "K" }] }] } } })`,
+      call: (host, input) => host.listDefs(input()),
+      pattern: /`filters\[0\]`\(key为`k`\)缺少`options`数组/,
+    },
+    {
+      script: `defineExtractor({ async search() {}, async comic() {}, async pages() {}, async list() { return { comics: "x" } } })`,
+      call: (host, input) => host.list(input(), 'a', 1, {}),
+      pattern: /`list\(\)`的返回值缺少`comics`数组，实际是字符串/,
+    },
   ]
 
   for (const item of cases) {
@@ -161,6 +181,61 @@ test('校验: 返回值不符合要求时，提示里要指出是哪个函数的
     assert.equal(outcome.ok, false, item.script)
     assert.match(outcome.error, item.pattern)
   }
+})
+
+test('校验: lists的返回值会补全筛选项的默认值，list的返回值与search一致', async () => {
+  const script = `
+    defineExtractor({
+      async search() {},
+      async comic() {},
+      async pages() {},
+      async lists() {
+        return {
+          lists: [
+            { id: 'new', title: '最新' },
+            {
+              id: 'classify',
+              title: '分类',
+              filters: [
+                {
+                  key: 'type',
+                  label: '题材',
+                  options: [
+                    { label: '全部', value: '' },
+                    { label: '恋爱', value: 'love' },
+                  ],
+                },
+              ],
+            },
+          ],
+        }
+      },
+      async list() {
+        return { comics: [{ id: '1', title: 'T', cover: '//c.example/a.jpg' }] }
+      },
+    })`
+  const { host, input } = createHarness(script)
+
+  const defs = await host.listDefs(input())
+  assert.equal(defs.ok, true, defs.error)
+  assert.deepEqual(defs.data[0], { id: 'new', title: '最新', filters: undefined })
+  assert.deepEqual(defs.data[1].filters, [
+    {
+      key: 'type',
+      label: '题材',
+      options: [
+        { label: '全部', value: '' },
+        { label: '恋爱', value: 'love' },
+      ],
+      // 没有写default时用第一个选项
+      default: '',
+    },
+  ])
+
+  const result = await host.list(input(), 'new', 1, {})
+  assert.equal(result.ok, true, result.error)
+  assert.equal(result.data.hasMore, true)
+  assert.equal(result.data.comics[0].cover, 'https://c.example/a.jpg')
 })
 
 test('校验: 图片地址可以写成字符串，//开头的地址会补成https，blockNum取整', async () => {
