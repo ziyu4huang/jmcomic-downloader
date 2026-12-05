@@ -57,11 +57,8 @@ async function showComicDownloadDirInFileManager() {
         @click="pickComic" />
       <div class="flex flex-col w-full justify-between">
         <div class="flex flex-col">
-          <span
-            class="font-bold text-lg line-clamp-2 cursor-pointer transition-colors duration-200 hover:text-blue-5"
-            @click="pickComic">
-            {{ comicTitle }}
-          </span>
+          <!-- 用真正的button而不是带点击的span: 键盘可以聚焦，读屏和自动化工具也能识别成按钮 -->
+          <button type="button" class="comic-card-title" @click="pickComic">{{ comicTitle }}</button>
           <span class="text-red">作者：{{ comicAuthor }}</span>
           <span class="text-gray">分类：{{ comicCategory.title }} {{ comicCategorySub.title }}</span>
         </div>
@@ -77,3 +74,11 @@ async function showComicDownloadDirInFileManager() {
     </div>
   </n-card>
 </template>
+
+<style scoped>
+/* 卡片标题看起来像文字，实际是可聚焦的按钮 */
+.comic-card-title {
+  @apply font-bold text-lg line-clamp-2 cursor-pointer transition-colors duration-200 hover:text-blue-5;
+  @apply bg-transparent border-0 p-0 text-left text-inherit font-inherit;
+}
+</style>

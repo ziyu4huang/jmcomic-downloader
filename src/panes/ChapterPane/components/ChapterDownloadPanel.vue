@@ -43,6 +43,19 @@ const checkReport = ref<ComicCheckReport | undefined>(undefined)
 const cleaning = ref<boolean>(false)
 const selectionAreaRef = useTemplateRef('selectionAreaRef')
 
+/**
+ * 章节很多时(有的漫画有近千话)一次性渲染所有勾选框会拖慢界面，
+ * 也会让读屏和自动化工具无法读取页面，所以分页渲染
+ * 勾选状态不随翻页丢失，`全选`仍然作用于全部章节
+ */
+const CHAPTER_PAGE_SIZE = 90
+const chapterPage = ref<number>(1)
+const chapterPageCount = computed(() => Math.max(1, Math.ceil(chapterInfos.value.length / CHAPTER_PAGE_SIZE)))
+const pagedChapters = computed(() => {
+  const start = (chapterPage.value - 1) * CHAPTER_PAGE_SIZE
+  return chapterInfos.value.slice(start, start + CHAPTER_PAGE_SIZE)
+})
+
 /** 检查结果里有问题的章节 */
 const problemChapters = computed(() => checkReport.value?.chapters.filter((chapter) => chapter.problems.length > 0) ?? [])
 
@@ -57,8 +70,16 @@ watch(
   () => {
     clearCheckedAndSelected()
     checkReport.value = undefined
+    chapterPage.value = 1
   },
 )
+
+// 章节列表变短(刷新后章节减少)时把页码收回到最后一页
+watchEffect(() => {
+  if (chapterPage.value > chapterPageCount.value) {
+    chapterPage.value = chapterPageCount.value
+  }
+})
 
 watchEffect(() => {
   if (store.pickedComic === undefined) {
@@ -403,6 +424,9 @@ const ChapterCheckbox = defineComponent({
         </template>
         检查
       </n-button>
+      <span v-if="chapterPageCount > 1" class="text-sm text-gray select-none">
+        第{{ chapterPage }}页/共{{ chapterPageCount }}页
+      </span>
       <n-button class="ml-auto" size="small" @click="props.reload">刷新</n-button>
       <n-button size="small" type="primary" :loading="resolving" @click="downloadCheckedChapters">
         下载勾选章节
@@ -460,8 +484,15 @@ const ChapterCheckbox = defineComponent({
       class="chapter-download-pane-selection-container box-border p-2 overflow-auto h-full"
       @contextmenu="showDropdown">
       <div class="grid grid-cols-3 gap-1.5 w-full">
-        <ChapterCheckbox v-for="chapter in chapterInfos" :key="chapter.chapterId" :chapter="chapter" />
+        <ChapterCheckbox v-for="chapter in pagedChapters" :key="chapter.chapterId" :chapter="chapter" />
       </div>
+    </div>
+
+    <!-- 章节多时的翻页，勾选状态跨页保留 -->
+    <div v-if="chapterPageCount > 1" class="flex items-center justify-center gap-2 box-border p-2 pt-0">
+      <n-button size="small" :disabled="chapterPage <= 1" @click="chapterPage -= 1">上一页</n-button>
+      <span class="text-sm text-gray select-none">{{ chapterPage }} / {{ chapterPageCount }}</span>
+      <n-button size="small" :disabled="chapterPage >= chapterPageCount" @click="chapterPage += 1">下一页</n-button>
     </div>
 
     <n-dropdown

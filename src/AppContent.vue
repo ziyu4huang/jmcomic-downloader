@@ -27,6 +27,16 @@ const loginDialogShowing = ref<boolean>(false)
 const aboutDialogShowing = ref<boolean>(false)
 const logViewerShowing = ref<boolean>(false)
 
+/**
+ * 分页标签用真正的button渲染
+ * 这样键盘可以聚焦，读屏和自动化工具也能按名字找到并点击分页
+ */
+const tabLabel = (label: string) => () => (
+  <button type="button" class="tab-label">
+    {label}
+  </button>
+)
+
 watch(
   () => store.config,
   async () => {
@@ -71,22 +81,22 @@ onMounted(async () => {
 <template>
   <div v-if="store.config !== undefined" class="h-screen flex overflow-hidden">
     <n-tabs class="h-full w-1/2" v-model:value="store.currentTabName" type="line" size="small" animated>
-      <n-tab-pane class="h-full overflow-auto p-0!" name="search" tab="搜索" display-directive="show">
+      <n-tab-pane class="h-full overflow-auto p-0!" name="search" :tab="tabLabel('搜索')" display-directive="show">
         <SearchPane />
       </n-tab-pane>
-      <n-tab-pane class="h-full overflow-auto p-0!" name="favorite" tab="收藏夹" display-directive="show">
+      <n-tab-pane class="h-full overflow-auto p-0!" name="favorite" :tab="tabLabel('收藏夹')" display-directive="show">
         <FavoritePane />
       </n-tab-pane>
-      <n-tab-pane class="h-full overflow-auto p-0!" name="weekly" tab="每周必看" display-directive="show">
+      <n-tab-pane class="h-full overflow-auto p-0!" name="weekly" :tab="tabLabel('每周必看')" display-directive="show">
         <WeeklyPane />
       </n-tab-pane>
-      <n-tab-pane class="h-full overflow-auto p-0!" name="downloaded" tab="本地库存" display-directive="show">
+      <n-tab-pane class="h-full overflow-auto p-0!" name="downloaded" :tab="tabLabel('本地库存')" display-directive="show">
         <DownloadedPane />
       </n-tab-pane>
-      <n-tab-pane class="h-full overflow-auto p-0!" name="source" tab="漫画源" display-directive="show">
+      <n-tab-pane class="h-full overflow-auto p-0!" name="source" :tab="tabLabel('漫画源')" display-directive="show">
         <SourcePane />
       </n-tab-pane>
-      <n-tab-pane class="h-full overflow-auto p-0!" name="chapter" tab="章节详情" display-directive="show">
+      <n-tab-pane class="h-full overflow-auto p-0!" name="chapter" :tab="tabLabel('章节详情')" display-directive="show">
         <ChapterPane />
       </n-tab-pane>
     </n-tabs>
@@ -147,5 +157,17 @@ onMounted(async () => {
 
 :deep(.n-tabs-nav) {
   @apply px-2;
+}
+
+/* 分页标签: 看起来还是普通标签，实际是可聚焦的button
+   (button由渲染函数创建，拿不到scoped属性，所以用:global) */
+:global(.tab-label) {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
 }
 </style>

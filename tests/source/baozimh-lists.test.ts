@@ -11,6 +11,8 @@ import type { HttpBridge } from '../../src/source/hostCore.ts'
 
 /** 模拟站点最近一次收到的/classify查询参数，用例里断言extractor传对了筛选 */
 let lastClassifyQuery = ''
+/** 模拟站点最近一次收到的/list/new查询参数 */
+let lastListNewQuery = ''
 
 function card(slug: string, title: string): string {
   return `
@@ -29,6 +31,7 @@ function pageOf(cards: string[]): string {
 }
 
 function handleListNew(query: URLSearchParams): string {
+  lastListNewQuery = query.toString()
   // 第1页3本，第2页空，模拟翻页到底
   const page = Number(query.get('page') ?? '1')
   const cards =
@@ -155,13 +158,11 @@ test('包子漫画: 最新清单能翻页，翻到底后hasMore为false', async 
 })
 
 test('包子漫画: 分类清单把筛选项带进请求', async () => {
-  const { host, input } = await createInput()
+  const { host, input } = createInput()
 
   const outcome = await host.list(input(), 'classify', 1, { region: 'cn', state: 'serial', type: '' })
   assert.equal(outcome.ok, true, outcome.error)
-  assert.ok(lastClassifyQuery.includes('region=cn'), lastClassifyQuery)
-  assert.ok(lastClassifyQuery.includes('state=serial'), lastClassifyQuery)
-  assert.ok(lastClassifyQuery.includes('type='), lastClassifyQuery)
+  assert.equal(lastClassifyQuery, 'region=cn&state=serial')
   // 命中的筛选各给一本
   assert.deepEqual(
     outcome.data.comics.map((comic) => comic.title),
@@ -172,4 +173,20 @@ test('包子漫画: 分类清单把筛选项带进请求', async () => {
   const all = await host.list(input(), 'classify', 1, {})
   assert.equal(all.ok, true, all.error)
   assert.equal(all.data.comics.length, 4)
+  // 空值的筛选参数会让站点返回404，page=1会让站点301跳转，所以都不要带上
+  assert.equal(lastClassifyQuery, '')
+})
+
+test('包子漫画: 翻页时才带page参数', async () => {
+  const { host, input } = createInput()
+
+  const first = await host.list(input(), 'new', 1, {})
+  assert.equal(first.ok, true, first.error)
+  assert.equal(lastListNewQuery, '')
+
+  await host.list(input(), 'new', 2, {})
+  assert.equal(lastListNewQuery, 'page=2')
+
+  await host.list(input(), 'classify', 2, { region: 'jp' })
+  assert.equal(lastClassifyQuery, 'region=jp&page=2')
 })

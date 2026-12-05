@@ -88,11 +88,9 @@ async function showComicDownloadDirInFileManager() {
       :draggable="false"
       referrerpolicy="no-referrer" />
     <div class="flex flex-col w-full">
-      <span
-        class="font-bold text-lg line-clamp-2 cursor-pointer transition-colors duration-200 hover:text-blue-5"
-        @click="pickComic">
+      <button type="button" class="comic-card-title" :aria-label="`打开漫画：${comic.name}`" @click="pickComic">
         {{ comic.name }}
-      </span>
+      </button>
       <span class="text-red">作者：{{ comic.author }}</span>
       <span class="text-sm" :class="chapterProgress.downloaded < chapterProgress.total ? 'text-orange' : 'text-green'">
         已下载 {{ chapterProgress.downloaded }}/{{ chapterProgress.total }} 话
@@ -113,3 +111,11 @@ async function showComicDownloadDirInFileManager() {
     </div>
   </div>
 </template>
+
+<style scoped>
+/* 卡片标题看起来像文字，实际是可聚焦的按钮 */
+.comic-card-title {
+  @apply font-bold text-lg line-clamp-2 cursor-pointer transition-colors duration-200 hover:text-blue-5;
+  @apply bg-transparent border-0 p-0 text-left text-inherit font-inherit;
+}
+</style>

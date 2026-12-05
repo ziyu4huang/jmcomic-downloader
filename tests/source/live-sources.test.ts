@@ -184,5 +184,22 @@ for (const template of templateMetas) {
     console.log(
       `[${template.id}] list(${first.id}): ${outcome.data.comics.length}条, hasMore=${outcome.data.hasMore}, 第一条: ${outcome.data.comics[0].title}`,
     )
+
+    // 带筛选项的清单(如分类)用默认值也要能取到内容
+    const withFilters = defs.data.find((list) => (list.filters?.length ?? 0) > 0)
+    if (withFilters !== undefined) {
+      const filterDefaults: Record<string, string> = {}
+      for (const filter of withFilters.filters ?? []) {
+        filterDefaults[filter.key] = filter.default ?? filter.options[0]?.value ?? ''
+      }
+      const filtered = await host.list(input(), withFilters.id, 1, filterDefaults)
+      assert.equal(filtered.ok, true, `获取带筛选的清单失败: ${filtered.error}`)
+      assert.ok(filtered.data.comics.length > 0, `清单${withFilters.title}的内容为空`)
+      const filteredPage2 = await host.list(input(), withFilters.id, 2, filterDefaults)
+      assert.equal(filteredPage2.ok, true, `清单${withFilters.title}翻页失败: ${filteredPage2.error}`)
+      console.log(
+        `[${template.id}] list(${withFilters.id}): 第1页${filtered.data.comics.length}条, 第2页${filteredPage2.data.comics.length}条`,
+      )
+    }
   })
 }

@@ -127,10 +127,26 @@ defineExtractor({
   /** 获取清单内容: `args.filters`是各筛选项选中的值(空字符串表示全部) */
   async list(args, ctx) {
     const webDomain = domain(ctx.settings.webDomain)
-    const pageUrl =
-      args.listId === 'classify'
-        ? `https://${webDomain}/classify?region=${encodeURIComponent(args.filters.region ?? '')}&state=${encodeURIComponent(args.filters.state ?? '')}&type=${encodeURIComponent(args.filters.type ?? '')}&page=${args.page}`
-        : `https://${webDomain}/list/new?page=${args.page}`
+    let pageUrl
+    if (args.listId === 'classify') {
+      // 站点的分类页不接受空值的筛选参数(会返回404)，也不会保留page=1(会301跳转)，
+      // 所以只带上真正选中的筛选，页码大于1时才带page
+      const query = new URLSearchParams()
+      for (const key of ['region', 'state', 'type']) {
+        const value = String(args.filters?.[key] ?? '')
+        if (value !== '') {
+          query.set(key, value)
+        }
+      }
+      if (args.page > 1) {
+        query.set('page', String(args.page))
+      }
+      const queryString = query.toString()
+      pageUrl = `https://${webDomain}/classify${queryString === '' ? '' : `?${queryString}`}`
+    } else {
+      pageUrl = `https://${webDomain}/list/new${args.page > 1 ? `?page=${args.page}` : ''}`
+    }
+
     const resp = await gkFetch(ctx, pageUrl)
     const page = ctx.html.parse(resp.text())
     const comics = parseCards(page)

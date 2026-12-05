@@ -133,7 +133,14 @@ function doSearch(page = 1) {
         :show-checkmark="false"
         size="small"
         @update-value="search(searchInput.trim(), 1, $event)" />
-      <n-button :loading="searching || sourceStore.browseSearching" type="primary" size="small" class="w-15%" @click="doSearch(1)">
+      <n-button
+        :loading="searching || sourceStore.browseSearching"
+        type="primary"
+        size="small"
+        class="w-15%"
+        aria-label="搜索"
+        title="搜索"
+        @click="doSearch(1)">
         <template #icon>
           <n-icon size="22">
             <PhMagnifyingGlass />

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, h, ref, watch } from 'vue'
 import { GetWeeklyInfoRespData, commands } from '../bindings.ts'
 import { NButton, NEmpty, NSelect, NSpin, NTabPane, NTabs, SelectProps, useMessage } from 'naive-ui'
 import ComicCard from '../components/ComicCard.vue'
@@ -92,6 +92,14 @@ watch(
   },
   { immediate: true },
 )
+
+/** 清单标签用真正的button渲染，键盘可聚焦、自动化工具也能按名字点击 */
+const tabLabel = (label: string) => () =>
+  h(
+    'button',
+    { type: 'button', class: 'list-tab-label' },
+    label,
+  )
 
 async function loadLists() {
   const source = sourceStore.browseSource
@@ -206,7 +214,7 @@ async function goListPage(page: number) {
         type="line"
         size="small"
         @update:value="onListChange">
-        <n-tab-pane v-for="list in lists" :key="list.id" :name="list.id" :tab="list.title" />
+        <n-tab-pane v-for="list in lists" :key="list.id" :name="list.id" :tab="tabLabel(list.title)" />
       </n-tabs>
 
       <div v-if="currentList.filters !== undefined" class="flex flex-wrap gap-2 box-border px-2 pb-1">
@@ -253,3 +261,17 @@ async function goListPage(page: number) {
     </template>
   </div>
 </template>
+
+<style scoped>
+/* 清单标签看起来是普通文字，实际是可聚焦的button
+   (button由渲染函数创建，拿不到scoped属性，所以用:global) */
+:global(.list-tab-label) {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+</style>

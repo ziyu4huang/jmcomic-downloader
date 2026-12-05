@@ -91,12 +91,15 @@ async function toggleFavorite() {
           @click="pickComic" />
         <div class="flex flex-col w-full justify-between min-w-0">
           <div class="flex flex-col">
-            <span
-              class="font-bold text-lg line-clamp-2 cursor-pointer transition-colors duration-200 hover:text-blue-5"
+            <!-- 用真正的button而不是带点击的span: 键盘可以聚焦，读屏和自动化工具也能识别成按钮 -->
+            <button
+              type="button"
+              class="comic-card-title"
               :title="comic.title"
+              :aria-label="`打开漫画：${comic.title}`"
               @click="pickComic">
               {{ comic.title }}
-            </span>
+            </button>
             <span v-if="comic.author" class="text-red">作者：{{ comic.author }}</span>
             <span v-if="comic.status" class="text-gray">状态：{{ comic.status }}</span>
             <span v-if="comic.intro" class="text-gray line-clamp-2" :title="comic.intro">{{ comic.intro }}</span>
@@ -121,3 +124,11 @@ async function toggleFavorite() {
     </div>
   </n-card>
 </template>
+
+<style scoped>
+/* 卡片标题看起来像文字，实际是可聚焦的按钮 */
+.comic-card-title {
+  @apply font-bold text-lg line-clamp-2 cursor-pointer transition-colors duration-200 hover:text-blue-5;
+  @apply bg-transparent border-0 p-0 text-left text-inherit font-inherit;
+}
+</style>
