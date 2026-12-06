@@ -1,21 +1,25 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useStore } from '../../../store.ts'
 import { NCheckbox, NInputGroup, NInputGroupLabel, NInputNumber, NSelect, NTooltip } from 'naive-ui'
 
+const { t } = useI18n()
+
 const store = useStore()
 
-const exportSkipModeOptions = [
-  { label: '不跳过，每次都重新导出', value: 'None' },
-  { label: '跳过已存在的文件', value: 'SkipExisting' },
-  { label: '跳过曾导出过的章节', value: 'SkipExported' },
-]
+const exportSkipModeOptions = computed(() => [
+  { label: t('settings.export.skipNone'), value: 'None' },
+  { label: t('settings.export.skipExisting'), value: 'SkipExisting' },
+  { label: t('settings.export.skipExported'), value: 'SkipExported' },
+])
 </script>
 
 <template>
   <div v-if="store.config !== undefined" class="flex flex-col">
     <div class="flex gap-1 items-center">
       <n-input-group class="w-70">
-        <n-input-group-label size="small">创建pdf并发数</n-input-group-label>
+        <n-input-group-label size="small">{{ t('settings.export.pdfConcurrency') }}</n-input-group-label>
         <n-input-number
           class="w-full"
           v-model:value="store.config.createPdfConcurrency"
@@ -24,43 +28,23 @@ const exportSkipModeOptions = [
           :parse="(x: string) => Number(x)" />
       </n-input-group>
       <n-tooltip placement="top" trigger="hover">
-        <div>
-          <span>在</span>
-          <span class="rounded bg-gray-500 px-1">章节详情</span>
-          <span>里手动勾选导出的PDF一律不会自动合并</span>
-        </div>
-        <div>
-          <span>只有在</span>
-          <span class="rounded bg-gray-500 px-1">本地库存</span>
-          <span>里直接导出整部作品为PDF</span>
-        </div>
-        <div>
-          <span>且导出策略不为</span>
-          <span class="rounded bg-gray-500 px-1">跳过曾导出过的章节</span>
-          <span>时才会触发自动合并</span>
-        </div>
+        <div>{{ t('settings.export.mergeTooltipLine1') }}</div>
+        <div>{{ t('settings.export.mergeTooltipLine2') }}</div>
+        <div>{{ t('settings.export.mergeTooltipLine3') }}</div>
         <template #trigger>
-          <n-checkbox class="ml-4 w-fit" v-model:checked="store.config.enableMergePdf">创建完成后自动合并</n-checkbox>
+          <n-checkbox class="ml-4 w-fit" v-model:checked="store.config.enableMergePdf">
+            {{ t('settings.export.autoMerge') }}
+          </n-checkbox>
         </template>
       </n-tooltip>
     </div>
 
     <n-tooltip placement="top" trigger="hover">
-      <div>
-        <span>只影响</span>
-        <span class="rounded bg-gray-500 px-1">本地库存</span>
-        <span>里直接导出整部作品时的行为</span>
-      </div>
-      <div>
-        <span>在</span>
-        <span class="rounded bg-gray-500 px-1">章节详情</span>
-        <span>里手动勾选导出时一律以</span>
-        <span class="rounded bg-gray-500 px-1">不跳过，每次都重新导出</span>
-        <span>处理</span>
-      </div>
+      <div>{{ t('settings.export.skipModeTooltipLine1') }}</div>
+      <div>{{ t('settings.export.skipModeTooltipLine2') }}</div>
       <template #trigger>
         <n-input-group class="mt-2 w-fit">
-          <n-input-group-label size="small">导出策略</n-input-group-label>
+          <n-input-group-label size="small">{{ t('settings.export.skipMode') }}</n-input-group-label>
           <n-select
             v-model:value="store.config.exportSkipMode"
             :options="exportSkipModeOptions"

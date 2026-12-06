@@ -341,6 +341,13 @@ export async function startMockSite(port = 0): Promise<MockSite> {
       const query = Object.fromEntries(url.searchParams)
       switch (api) {
         case '/search':
+          // main_tag=2是按作者搜索，返回作者命中的那些本子
+          if (query.main_tag === '2') {
+            const author = query.search_query ?? ''
+            const matched = JM_CONTENT.filter((item) => item.author.includes(author))
+            ok({ search_query: author, total: matched.length, content: matched })
+            return
+          }
           if (/^\d+$/.test(query.search_query ?? '')) {
             ok({ search_query: query.search_query, total: 1, redirect_aid: Number(query.search_query) })
             return
@@ -351,9 +358,31 @@ export async function startMockSite(port = 0): Promise<MockSite> {
           const id = Number(query.id)
           // ID为500000的是单章本子(没有章节列表)
           const series = id === 500000 ? [] : JM_SERIES
-          ok({ id, name: `JM本子${id}`, author: ['作者甲', '作者乙'], description: `本子${id}的简介`, series })
+          ok({
+            id,
+            name: `JM本子${id}`,
+            author: ['作者甲', '作者乙'],
+            tags: ['標籤甲', '中文', '後宮'],
+            description: `本子${id}的简介`,
+            series,
+          })
           return
         }
+        case '/week':
+          ok({
+            categories: [
+              { id: '1', time: '2026第1期' },
+              { id: '2', time: '2026第2期' },
+            ],
+            type: [
+              { id: '10', title: '类型甲' },
+              { id: '20', title: '类型乙' },
+            ],
+          })
+          return
+        case '/week/filter':
+          ok({ total: JM_CONTENT.length, list: JM_CONTENT })
+          return
         case '/chapter':
           ok({ id: Number(query.id), series: [], images: ['00001.webp', '00002.webp', '00003.gif', '00004.jpg'] })
           return

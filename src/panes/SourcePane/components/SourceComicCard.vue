@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { NCard, NSpin, useMessage } from 'naive-ui'
 import { PhStar } from '@phosphor-icons/vue'
 import { NIcon } from 'naive-ui'
 import IconButton from '../../../components/IconButton.vue'
 import { useSourceStore } from '../../../source/sourceStore.ts'
 import type { Source, SourceComicSummary } from '../../../source/types.ts'
+
+const { t } = useI18n()
 
 const props = defineProps<{
   source: Source
@@ -61,10 +64,10 @@ async function toggleFavorite() {
   try {
     if (favorited.value) {
       await sourceStore.removeFavorite(props.source.id, props.comic.id)
-      message.success('已取消收藏')
+      message.success(t('sourcePane.card.unfavorited'))
     } else {
       await sourceStore.addFavorite(props.source, props.comic)
-      message.success('已收藏')
+      message.success(t('sourcePane.card.favorited'))
     }
   } finally {
     favoriting.value = false
@@ -96,18 +99,21 @@ async function toggleFavorite() {
               type="button"
               class="comic-card-title"
               :title="comic.title"
-              :aria-label="`打开漫画：${comic.title}`"
+              :aria-label="t('comicCard.openComic', { title: comic.title })"
               @click="pickComic">
               {{ comic.title }}
             </button>
-            <span v-if="comic.author" class="text-red">作者：{{ comic.author }}</span>
-            <span v-if="comic.status" class="text-gray">状态：{{ comic.status }}</span>
+            <span v-if="comic.author" class="text-red">{{ t('common.author', { author: comic.author }) }}</span>
+            <span v-if="comic.status" class="text-gray">{{ t('common.status', { status: comic.status }) }}</span>
+            <span v-if="comic.tags?.length" class="text-gray line-clamp-1" :title="comic.tags.join('、')">
+              {{ t('common.tags', { tags: comic.tags.join('、') }) }}
+            </span>
             <span v-if="comic.intro" class="text-gray line-clamp-2" :title="comic.intro">{{ comic.intro }}</span>
           </div>
         </div>
         <IconButton
           class="flex-shrink-0 self-start"
-          :title="favorited ? '取消收藏' : '收藏'"
+          :title="favorited ? t('sourcePane.card.unfavorite') : t('sourcePane.card.favorite')"
           @click="toggleFavorite">
           <n-icon :size="24" :color="favorited ? 'rgb(250, 173, 20)' : undefined">
             <PhStar :weight="favorited ? 'fill' : 'regular'" />
@@ -119,7 +125,7 @@ async function toggleFavorite() {
         v-if="picking"
         class="absolute inset-0 z-1 flex items-center justify-center gap-2 bg-white/60 dark:bg-black/50 select-none">
         <n-spin :size="18" />
-        <span>正在打开漫画详情…</span>
+        <span>{{ t('sourcePane.card.picking') }}</span>
       </div>
     </div>
   </n-card>

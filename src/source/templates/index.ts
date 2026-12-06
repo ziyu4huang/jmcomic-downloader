@@ -14,6 +14,15 @@ export type { BuiltinTemplate } from '../builtinSources.ts'
 export { builtinId } from '../builtinSources.ts'
 
 export const builtinTemplates: BuiltinTemplate[] = [
+  // 包子漫画(全年龄内容)排在第一位，也是默认使用的漫画源
+  {
+    id: 'baozimh',
+    builtinId: builtinId('baozimh'),
+    defaultName: '包子漫画',
+    description: '包子漫画(baozimh)，国漫韩漫为主，域名失效时改设置里的域名即可',
+    script: baozimh,
+    usable: true,
+  },
   {
     id: 'jm-copy',
     builtinId: builtinId('jm-copy'),
@@ -28,14 +37,6 @@ export const builtinTemplates: BuiltinTemplate[] = [
     defaultName: '拷贝漫画',
     description: '拷贝漫画(copymanga)，线路失效时改设置里的域名即可',
     script: copymanga,
-    usable: true,
-  },
-  {
-    id: 'baozimh',
-    builtinId: builtinId('baozimh'),
-    defaultName: '包子漫画',
-    description: '包子漫画(baozimh)，国漫韩漫为主，域名失效时改设置里的域名即可',
-    script: baozimh,
     usable: true,
   },
   {

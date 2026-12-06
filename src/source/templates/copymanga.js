@@ -67,6 +67,64 @@ defineExtractor({
     }
   },
 
+  /** 清单是`每周必看`分页的内容来源 */
+  async lists() {
+    return {
+      lists: [
+        { id: 'new', title: '最近更新' },
+        { id: 'hot', title: '人气最高' },
+        {
+          id: 'rank',
+          title: '排行榜',
+          filters: [
+            {
+              key: 'period',
+              label: '时间',
+              options: [
+                { label: '周榜', value: 'week' },
+                { label: '月榜', value: 'month' },
+                { label: '总榜', value: 'total' },
+                { label: '日榜', value: 'day' },
+              ],
+            },
+          ],
+        },
+      ],
+    }
+  },
+
+  /** 获取清单内容: `args.filters`是各筛选项选中的值 */
+  async list(args, ctx) {
+    const limit = 30
+    const offset = (args.page - 1) * limit
+
+    if (args.listId === 'rank') {
+      const period = String(args.filters?.period ?? 'week')
+      const data = await api(ctx, 'ranks', {
+        date_type: period,
+        limit: String(limit),
+        offset: String(offset),
+      })
+      const list = data.list ?? []
+      return {
+        comics: list.map((item) => toSummary(item.comic)),
+        hasMore: offset + list.length < data.total,
+      }
+    }
+
+    const data = await api(ctx, 'comics', {
+      // 人气最高按点击数排序，其余的按更新时间
+      ordering: args.listId === 'hot' ? '-popular' : '-datetime_updated',
+      limit: String(limit),
+      offset: String(offset),
+    })
+    const { list = [], total = 0 } = data
+    return {
+      comics: list.map(toSummary),
+      hasMore: offset + list.length < total,
+    }
+  },
+
   // 漫画详情(章节列表)
   async comic(args, ctx) {
     const data = await api(ctx, `comic2/${args.comicId}`, { platform: '1' })
@@ -99,9 +157,16 @@ defineExtractor({
       cover: coverUrl(comic.cover),
       author: (comic.author ?? []).map((tag) => tag.name).join(', '),
       status: comic.status?.value === 0 ? '连载中' : comic.status?.value === 1 ? '已完结' : undefined,
+      // 接口只有一个题材字段(theme)
+      tags: comic.theme?.name ? [String(comic.theme.name)] : undefined,
       intro: [comic.region?.display, comic.brief].filter(Boolean).join('\n'),
       chapters,
     }
+  },
+
+  // 漫画在网站上的网页地址(`修正元数据`的对话框里会显示这个链接)
+  async comicUrl(args, ctx) {
+    return `https://${domain(ctx.settings.webDomain)}/comic/${args.comicId}`
   },
 
   // 章节的图片列表
@@ -190,5 +255,6 @@ function toSummary(comic) {
     cover: coverUrl(comic.cover),
     author: (comic.author ?? []).map((tag) => tag.name).join(', '),
     status: comic.status?.value === 0 ? '连载中' : comic.status?.value === 1 ? '已完结' : undefined,
+    tags: comic.theme?.name ? [String(comic.theme.name)] : undefined,
   }
 }

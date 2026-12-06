@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { NButton, NEmpty, NIcon, NInputGroup, NSelect, useMessage } from 'naive-ui'
 import { PhClockClockwise, PhGearSix, PhMagnifyingGlass } from '@phosphor-icons/vue'
 import FloatLabelInput from '../../components/FloatLabelInput.vue'
 import SourceComicCard from './components/SourceComicCard.vue'
 import SourceManagerDialog from '../../dialogs/SourceManagerDialog/SourceManagerDialog.vue'
 import { useSourceStore } from '../../source/sourceStore.ts'
+
+const { t } = useI18n()
 
 const sourceStore = useSourceStore()
 
@@ -17,6 +20,8 @@ const searched = ref<boolean>(false)
 /** 当前显示的是哪一次搜索 */
 const lastKeyword = ref<string>('')
 const lastIsLatest = ref<boolean>(false)
+/** 搜索模式: 按关键词或按作者 */
+const searchMode = ref<'keyword' | 'author'>('keyword')
 const managerShowing = ref<boolean>(false)
 
 const sourceOptions = computed(() =>
@@ -31,8 +36,15 @@ const metaError = computed(() =>
   sourceStore.currentSource === undefined ? undefined : sourceStore.getMetaError(sourceStore.currentSource),
 )
 
+const modeOptions = computed(() => [
+  { label: t('search.mode.keyword'), value: 'keyword' },
+  { label: t('search.mode.author'), value: 'author' },
+])
+
 // 当前漫画源实现了`latest`时才显示`最新`按钮
 const supportsLatest = computed(() => currentMeta.value?.functions.includes('latest') ?? false)
+// 当前漫画源实现了`searchAuthor`时才能按作者搜索
+const supportsAuthor = computed(() => currentMeta.value?.functions.includes('searchAuthor') ?? false)
 
 // 切换漫画源后清空上一个漫画源的结果
 watch(
@@ -44,13 +56,23 @@ watch(
   },
 )
 
-async function search(keyword: string, page: number, isLatest = false) {
+async function search(keyword: string, page: number, mode: 'keyword' | 'author', isLatest = false) {
+  if (mode === 'author' && !supportsAuthor.value) {
+    // 该漫画源的extractor没有实现作者搜索
+    const name = sourceStore.currentSource?.name ?? ''
+    message.warning(t('search.warn.authorNotSupported', { name }))
+    return
+  }
   if (!isLatest && keyword === '') {
-    message.warning('请输入关键词')
+    message.warning(mode === 'author' ? t('search.warn.enterAuthor') : t('search.warn.enterKeyword'))
     return
   }
 
-  const outcome = isLatest ? await sourceStore.latest(page) : await sourceStore.search(keyword, page)
+  const outcome = isLatest
+    ? await sourceStore.latest(page)
+    : mode === 'author'
+      ? await sourceStore.searchAuthor(keyword, page)
+      : await sourceStore.search(keyword, page)
   if (!outcome.ok) {
     message.error(outcome.error)
     return
@@ -60,12 +82,21 @@ async function search(keyword: string, page: number, isLatest = false) {
   lastKeyword.value = keyword
   lastIsLatest.value = isLatest
   if (outcome.data.comics.length === 0) {
-    message.warning('什么都没有搜到，请尝试其他关键词')
+    message.warning(mode === 'author' ? t('search.warn.noAuthorResult') : t('search.warn.noResult'))
   }
 }
 
 function goPage(page: number) {
-  void search(lastKeyword.value, page, lastIsLatest.value)
+  void search(lastKeyword.value, page, searchMode.value, lastIsLatest.value)
+}
+
+/** 切换搜索模式时立即用当前关键词搜一次 */
+function onSearchModeChange(value: string) {
+  if (value !== 'keyword' && value !== 'author') {
+    return
+  }
+  searchMode.value = value
+  void search(searchInput.value.trim(), 1, value)
 }
 </script>
 
@@ -77,20 +108,28 @@ function goPage(page: number) {
           class="w-40%"
           v-model:value="sourceStore.currentSourceId"
           :options="sourceOptions"
-          placeholder="选择漫画源"
+          :placeholder="t('sourcePicker.placeholder')"
           size="small" />
+        <n-select
+          class="w-20%"
+          v-model:value="searchMode"
+          :options="modeOptions"
+          :show-checkmark="false"
+          size="small"
+          :aria-label="t('search.mode.aria')"
+          @update:value="onSearchModeChange" />
         <FloatLabelInput
-          label="关键词"
+          :label="t('search.inputLabel')"
           size="small"
           v-model:value="searchInput"
           clearable
-          @keydown.enter="search(searchInput.trim(), 1)" />
+          @keydown.enter="search(searchInput.trim(), 1, searchMode)" />
         <n-button
           :loading="sourceStore.searching"
           type="primary"
           size="small"
           class="w-15%"
-          @click="search(searchInput.trim(), 1)">
+          @click="search(searchInput.trim(), 1, searchMode)">
           <template #icon>
             <n-icon size="22">
               <PhMagnifyingGlass />
@@ -105,31 +144,28 @@ function goPage(page: number) {
               <PhGearSix />
             </n-icon>
           </template>
-          漫画源管理
+          {{ t('sourcePane.manage') }}
         </n-button>
         <n-button
           v-if="supportsLatest"
           size="small"
           secondary
           :loading="sourceStore.searching"
-          @click="search('', 1, true)">
+          @click="search('', 1, searchMode, true)">
           <template #icon>
             <n-icon size="18">
               <PhClockClockwise />
             </n-icon>
           </template>
-          最新
+          {{ t('sourcePane.latest') }}
         </n-button>
         <span v-if="metaError !== undefined" class="text-red text-sm line-clamp-1" :title="metaError">
-          extractor加载失败: {{ metaError }}
+          {{ t('sourcePane.metaError', { error: metaError }) }}
         </span>
       </div>
     </div>
 
-    <n-empty
-      v-if="sourceOptions.length === 0"
-      class="p-4"
-      description="没有已启用的漫画源，请在`漫画源管理`里启用或添加一个" />
+    <n-empty v-if="sourceOptions.length === 0" class="p-4" :description="t('sourcePane.emptyNoEnabled')" />
     <div
       v-else-if="sourceStore.comics.length > 0 && sourceStore.currentSource !== undefined"
       class="flex flex-col gap-row-2 overflow-auto box-border px-2">
@@ -139,7 +175,7 @@ function goPage(page: number) {
         :source="sourceStore.currentSource"
         :comic="comic" />
     </div>
-    <n-empty v-else-if="searched" class="p-4" description="什么都没有搜到，请尝试其他关键词" />
+    <n-empty v-else-if="searched" class="p-4" :description="t('search.warn.noResult')" />
 
     <div
       v-if="searched && (sourceStore.searchPage > 1 || sourceStore.hasMore)"
@@ -148,14 +184,14 @@ function goPage(page: number) {
         size="small"
         :disabled="sourceStore.searchPage <= 1 || sourceStore.searching"
         @click="goPage(sourceStore.searchPage - 1)">
-        上一页
+        {{ t('common.prevPage') }}
       </n-button>
-      <span>第 {{ sourceStore.searchPage }} 页</span>
+      <span>{{ t('common.page', { page: sourceStore.searchPage }) }}</span>
       <n-button
         size="small"
         :disabled="!sourceStore.hasMore || sourceStore.searching"
         @click="goPage(sourceStore.searchPage + 1)">
-        下一页
+        {{ t('common.nextPage') }}
       </n-button>
     </div>
 

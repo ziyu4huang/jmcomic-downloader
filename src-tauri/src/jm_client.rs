@@ -244,16 +244,18 @@ impl JmClient {
     #[instrument(
         level = "error",
         skip_all,
-        fields(keyword = keyword, page = page, sort = ?sort)
+        fields(keyword = keyword, page = page, sort = ?sort, main_tag = main_tag)
     )]
     pub async fn search(
         &self,
         keyword: &str,
         page: i64,
         sort: SearchSort,
+        main_tag: i64,
     ) -> eyre::Result<SearchResp> {
         let query = json!({
-            "main_tag": 0,
+            // main_tag为0时按关键词搜索，为1时按作者搜索
+            "main_tag": main_tag,
             "search_query": keyword,
             "page": page,
             "o": sort.as_str(),

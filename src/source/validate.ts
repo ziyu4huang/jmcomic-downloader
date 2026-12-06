@@ -156,8 +156,21 @@ function validateComicSummary(value: unknown, where: string): SourceComicSummary
         : coerceHeaders(comic.coverHeaders, `${where}(id为\`${id}\`)的\`coverHeaders\``),
     author: coerceAuthor(comic.author),
     status: coerceString(comic.status),
+    tags: coerceTags(comic.tags),
     intro: coerceString(comic.intro ?? comic.description),
   }
+}
+
+/** 标签允许字符串数组或单个字符串，空的项丢弃 */
+function coerceTags(value: unknown): string[] | undefined {
+  if (value === undefined || value === null) {
+    return undefined
+  }
+  const items = Array.isArray(value) ? value : [value]
+  const tags = items
+    .map((item) => (typeof item === 'string' || typeof item === 'number' ? String(item).trim() : ''))
+    .filter((tag) => tag !== '')
+  return tags.length === 0 ? undefined : tags
 }
 
 function coerceAuthor(value: unknown): string | undefined {
@@ -171,8 +184,11 @@ function coerceAuthor(value: unknown): string | undefined {
   return coerceString(value)
 }
 
-/** 校验`search`/`latest`/`list`的返回值 */
-export function validateSearchResult(value: unknown, fnName: 'search' | 'latest' | 'list'): SourceSearchResult {
+/** 校验`search`/`searchAuthor`/`latest`/`list`的返回值 */
+export function validateSearchResult(
+  value: unknown,
+  fnName: 'search' | 'searchAuthor' | 'latest' | 'list',
+): SourceSearchResult {
   const result = requireObject(value, `\`${fnName}()\`的返回值`)
   if (!Array.isArray(result.comics)) {
     throw new ExtractorOutputError(`\`${fnName}()\`的返回值缺少\`comics\`数组，实际是${typeOf(result.comics)}`)
@@ -274,6 +290,15 @@ export function validateComicDetail(value: unknown): SourceComicDetail {
 export function validateChaptersResult(value: unknown): SourceChapter[] {
   const result = requireObject(value, '`chapters()`的返回值')
   return validateChapters(result.chapters, '`chapters()`返回的章节列表')
+}
+
+/** 校验`comicUrl`的返回值(必须是能直接在浏览器里打开的绝对地址) */
+export function validateComicUrl(value: unknown): string {
+  const url = requireString(value, '`comicUrl()`的返回值')
+  if (!/^https?:\/\//i.test(url)) {
+    throw new ExtractorOutputError(`\`comicUrl()\`的返回值\`${url}\`不是以http://或https://开头的绝对地址`)
+  }
+  return url
 }
 
 /** 校验`pages`的返回值 */

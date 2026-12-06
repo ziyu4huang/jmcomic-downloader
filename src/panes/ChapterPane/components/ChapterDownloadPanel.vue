@@ -1,6 +1,7 @@
 <script setup lang="tsx">
 import { PartialSelectionOptions, SelectionArea, SelectionEvent } from '@viselect/vue'
 import { computed, defineComponent, nextTick, PropType, ref, watch, watchEffect, useTemplateRef } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ChapterInfo, commands, ComicCheckReport, DownloadTaskState } from '../../../bindings.ts'
 import type { Comic } from '../../../bindings.ts'
 import { useStore } from '../../../store.ts'
@@ -11,6 +12,8 @@ import { ChapterPaneMode } from '../ChapterPane.vue'
 import { useSourceStore } from '../../../source/sourceStore.ts'
 
 type State = DownloadTaskState | 'Idle'
+
+const { t } = useI18n()
 
 const store = useStore()
 
@@ -130,9 +133,9 @@ function updateSelectedIds({
 const dropdownX = ref<number>(0)
 const dropdownY = ref<number>(0)
 const dropdownShowing = ref<boolean>(false)
-const dropdownOptions: DropdownOption[] = [
+const dropdownOptions = computed<DropdownOption[]>(() => [
   {
-    label: '勾选',
+    label: t('checkboxMenu.check'),
     key: 'check',
     props: {
       onClick: () => {
@@ -142,7 +145,7 @@ const dropdownOptions: DropdownOption[] = [
     },
   },
   {
-    label: '取消勾选',
+    label: t('checkboxMenu.uncheck'),
     key: 'uncheck',
     props: {
       onClick: () => {
@@ -152,7 +155,7 @@ const dropdownOptions: DropdownOption[] = [
     },
   },
   {
-    label: '全选',
+    label: t('checkboxMenu.selectAll'),
     key: 'check-all',
     props: {
       onClick: () => {
@@ -164,7 +167,7 @@ const dropdownOptions: DropdownOption[] = [
     },
   },
   {
-    label: '取消全选',
+    label: t('checkboxMenu.uncheckAll'),
     key: 'uncheck-all',
     props: {
       onClick: () => {
@@ -173,7 +176,7 @@ const dropdownOptions: DropdownOption[] = [
       },
     },
   },
-]
+])
 
 async function showDropdown(e: MouseEvent) {
   dropdownShowing.value = false
@@ -208,7 +211,7 @@ async function downloadChapterIds(chapterIds: number[]) {
   // 自定义漫画源的章节要先用extractor解析出图片链接
   if (comic.source != null) {
     if (resolving.value) {
-      message.warning('正在解析图片链接，请稍后再试')
+      message.warning(t('chapter.resolveInProgress'))
       return
     }
     resolving.value = true
@@ -262,10 +265,13 @@ async function checkChapters() {
 
     checkReport.value = report
     if (problemChapters.value.length === 0 && report.tempDirs.length === 0) {
-      message.success(`检查完成: ${report.chapters.length}个章节全部完整`)
+      message.success(t('chapter.checkAllOk', { count: report.chapters.length }))
     } else {
       message.warning(
-        `检查完成: ${report.chapters.length - problemChapters.value.length}个章节完整，${problemChapters.value.length}个有问题`,
+        t('chapter.checkProblems', {
+          ok: report.chapters.length - problemChapters.value.length,
+          bad: problemChapters.value.length,
+        }),
       )
     }
   } finally {
@@ -278,7 +284,7 @@ async function fillExpectedCountsFromJm(chapters: ComicCheckReport['chapters']) 
   const chapterIds = chapters.map((chapter) => chapter.chapterId)
   const result = await commands.getChapterImgCounts(chapterIds)
   if (result.status === 'error') {
-    message.warning(`核对图片数量失败: ${result.error.message}`)
+    message.warning(t('chapter.problem.imgCountFailed', { message: result.error.message }))
     return
   }
   for (const chapter of chapters) {
@@ -288,9 +294,14 @@ async function fillExpectedCountsFromJm(chapters: ComicCheckReport['chapters']) 
     }
     chapter.expectedImgCount = expected
     if (chapter.actualImgCount !== expected) {
-      chapter.problems.push(`图片数量不符: 应有${expected}张，实际${chapter.actualImgCount}张`)
+      chapter.problems.push(imgCountMismatch(expected, chapter.actualImgCount))
     }
   }
+}
+
+/** 图片数量不符的问题描述 */
+function imgCountMismatch(expected: number | null, actual: number | null): string {
+  return t('chapter.problem.imgCountMismatch', { expected, actual })
 }
 
 /** 用extractor核对章节的应有图片数(限并发)，结果直接写进检查报告 */
@@ -302,7 +313,7 @@ async function fillExpectedCountsFromSource(comic: Comic, chapters: ComicCheckRe
       const chapter = chapters[next++]
       const sourceChapterId = comic.chapterInfos.find((info) => info.chapterId === chapter.chapterId)?.sourceChapterId
       if (sourceChapterId === undefined || sourceChapterId === null) {
-        chapter.problems.push('缺少来源站点的章节ID，无法核对图片数量')
+        chapter.problems.push(t('chapter.problem.missingSourceChapterId'))
         continue
       }
       const pageCount = await sourceStore.pageCountOf(comic, sourceChapterId)
@@ -312,7 +323,7 @@ async function fillExpectedCountsFromSource(comic: Comic, chapters: ComicCheckRe
       }
       chapter.expectedImgCount = pageCount
       if (chapter.actualImgCount !== pageCount) {
-        chapter.problems.push(`图片数量不符: 应有${pageCount}张，实际${chapter.actualImgCount}张`)
+        chapter.problems.push(imgCountMismatch(pageCount, chapter.actualImgCount))
       }
     }
   })
@@ -328,7 +339,7 @@ async function repairProblemChapters() {
 
   const chapterIds = problemChapters.value.map((chapter) => chapter.chapterId)
   await downloadChapterIds(chapterIds)
-  message.success(`已为${chapterIds.length}个不完整的章节重新创建下载任务，完成后可再点「检查」确认`)
+  message.success(t('chapter.repairDone', { count: chapterIds.length }))
   // 修复的结果要重新检查才能看到，先清掉旧报告
   checkReport.value = undefined
 }
@@ -348,7 +359,7 @@ async function cleanTempDirs() {
       return
     }
     checkReport.value.tempDirs = []
-    message.success(`已清理${result.data}个临时目录`)
+    message.success(t('chapter.cleanDone', { count: result.data }))
   } finally {
     cleaning.value = false
   }
@@ -413,8 +424,8 @@ const ChapterCheckbox = defineComponent({
   <div v-if="store.pickedComic !== undefined" class="flex-1 flex flex-col overflow-auto">
     <div class="flex items-center select-none pt-2 gap-1 px-2">
       <n-radio-group v-model:value="chapterPaneMode" size="small">
-        <n-radio-button value="download">下载</n-radio-button>
-        <n-radio-button value="export">导出</n-radio-button>
+        <n-radio-button value="download">{{ t('chapter.mode.download') }}</n-radio-button>
+        <n-radio-button value="export">{{ t('chapter.mode.export') }}</n-radio-button>
       </n-radio-group>
       <n-button size="small" :loading="checking" @click="checkChapters">
         <template #icon>
@@ -422,14 +433,14 @@ const ChapterCheckbox = defineComponent({
             <PhMagnifyingGlass />
           </n-icon>
         </template>
-        检查
+        {{ t('chapter.check') }}
       </n-button>
       <span v-if="chapterPageCount > 1" class="text-sm text-gray select-none">
-        第{{ chapterPage }}页/共{{ chapterPageCount }}页
+        {{ t('chapter.pageOf', { page: chapterPage, total: chapterPageCount }) }}
       </span>
-      <n-button class="ml-auto" size="small" @click="props.reload">刷新</n-button>
+      <n-button class="ml-auto" size="small" @click="props.reload">{{ t('chapter.refresh') }}</n-button>
       <n-button size="small" type="primary" :loading="resolving" @click="downloadCheckedChapters">
-        下载勾选章节
+        {{ t('chapter.downloadChecked') }}
       </n-button>
     </div>
 
@@ -437,9 +448,9 @@ const ChapterCheckbox = defineComponent({
     <div v-if="checkReport !== undefined" class="mx-2 mt-2 border border-solid rounded-md p-2 flex flex-col gap-1"
       :class="checkIsAllOk ? 'border-green/50 bg-green/5' : 'border-orange/60 bg-orange/5'">
       <div class="flex items-center gap-2 select-none">
-        <span v-if="checkIsAllOk" class="text-green">检查完成: {{ checkReport.chapters.length }}个章节全部完整</span>
+        <span v-if="checkIsAllOk" class="text-green">{{ t('chapter.checkAllOk', { count: checkReport.chapters.length }) }}</span>
         <span v-else class="text-orange">
-          检查完成: {{ checkReport.chapters.length - problemChapters.length }}个章节完整，{{ problemChapters.length }}个有问题
+          {{ t('chapter.checkProblems', { ok: checkReport.chapters.length - problemChapters.length, bad: problemChapters.length }) }}
         </span>
         <n-button
           v-if="checkReport.tempDirs.length > 0"
@@ -453,7 +464,7 @@ const ChapterCheckbox = defineComponent({
               <PhBroom />
             </n-icon>
           </template>
-          清理{{ checkReport.tempDirs.length }}个中断下载的临时目录
+          {{ t('chapter.cleanTempDirs', { count: checkReport.tempDirs.length }) }}
         </n-button>
         <n-button
           v-if="problemChapters.length > 0"
@@ -467,7 +478,7 @@ const ChapterCheckbox = defineComponent({
               <PhWrench />
             </n-icon>
           </template>
-          修复这{{ problemChapters.length }}个章节
+          {{ t('chapter.repairChapters', { count: problemChapters.length }) }}
         </n-button>
       </div>
       <div v-if="problemChapters.length > 0" class="flex flex-col gap-row-1 select-none">
@@ -490,9 +501,9 @@ const ChapterCheckbox = defineComponent({
 
     <!-- 章节多时的翻页，勾选状态跨页保留 -->
     <div v-if="chapterPageCount > 1" class="flex items-center justify-center gap-2 box-border p-2 pt-0">
-      <n-button size="small" :disabled="chapterPage <= 1" @click="chapterPage -= 1">上一页</n-button>
+      <n-button size="small" :disabled="chapterPage <= 1" @click="chapterPage -= 1">{{ t('common.prevPage') }}</n-button>
       <span class="text-sm text-gray select-none">{{ chapterPage }} / {{ chapterPageCount }}</span>
-      <n-button size="small" :disabled="chapterPage >= chapterPageCount" @click="chapterPage += 1">下一页</n-button>
+      <n-button size="small" :disabled="chapterPage >= chapterPageCount" @click="chapterPage += 1">{{ t('common.nextPage') }}</n-button>
     </div>
 
     <n-dropdown

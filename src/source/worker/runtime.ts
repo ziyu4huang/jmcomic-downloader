@@ -34,7 +34,7 @@ export interface WorkerRuntime {
 /** extractor脚本最多缓存多少份编译结果 */
 const MAX_CACHED_EXTRACTORS = 8
 const REQUIRED_FUNCTIONS: WorkerFnName[] = ['search', 'comic', 'pages']
-const OPTIONAL_FUNCTIONS: WorkerFnName[] = ['latest', 'chapters', 'lists', 'list']
+const OPTIONAL_FUNCTIONS: WorkerFnName[] = ['searchAuthor', 'latest', 'chapters', 'lists', 'list', 'comicUrl']
 
 export function createWorkerRuntime(send: (message: WorkerToHostMessage) => void): WorkerRuntime {
   const pendingHttp = new Map<number, PendingHttp>()

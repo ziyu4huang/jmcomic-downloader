@@ -15,6 +15,7 @@
     "@phosphor-icons/vue": "^2.2.1",
     "@tauri-apps/api": ">=2.0.0-rc.0",
     "@tauri-apps/plugin-dialog": "2.0.0-rc.1",
+    "@tauri-apps/plugin-opener": "^2",
     "@tauri-apps/plugin-shell": ">=2.0.0-rc.0",
     "@viselect/vue": "^3.9.0",
     "@vitejs/plugin-vue-jsx": "^4.1.2",
@@ -27,6 +28,7 @@
     "unocss": "^0.63.0",
     "virtua": "^0.48.6",
     "vue": "^3.5.13",
+    "vue-i18n": "^11.4.25",
     "z-vue-scan": "^0.0.37"
   },
   "devDependencies": {

@@ -8,6 +8,7 @@ mod get_favorite_result;
 mod get_weekly_result;
 mod log_metadata;
 mod proxy_mode;
+mod search_mode;
 mod search_result;
 mod search_sort;
 
@@ -21,6 +22,7 @@ pub use get_favorite_result::*;
 pub use get_weekly_result::*;
 pub use log_metadata::*;
 pub use proxy_mode::*;
+pub use search_mode::*;
 pub use search_result::*;
 pub use search_sort::*;
 

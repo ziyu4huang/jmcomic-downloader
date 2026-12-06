@@ -49,6 +49,13 @@ defineExtractor({
       default: 'cdn-msp3.18comic.vip',
     },
     {
+      key: 'webDomain',
+      label: '网页域名',
+      type: 'text',
+      default: '18comic.vip',
+      description: '漫画的网页地址(漫画页是/album/漫画ID)，`修正元数据`对话框里的来源链接用',
+    },
+    {
       key: 'appVersion',
       label: 'APP版本号',
       type: 'text',
@@ -58,25 +65,50 @@ defineExtractor({
 
   // 搜索。args.keyword为关键词，args.page为页码(从1开始)
   async search(args, ctx) {
+    return searchByMainTag(ctx, 0, args.keyword, args.page, '搜索')
+  },
+
+  /** 按作者搜索，与关键词搜索是同一个接口，main_tag=2表示按作者(1是标签) */
+  async searchAuthor(args, ctx) {
+    return searchByMainTag(ctx, 2, args.keyword, args.page, '按作者搜索')
+  },
+
+  /** 清单是`每周必看`分页的内容来源(与app内置的每周必看一致) */
+  async lists(args, ctx) {
+    const info = await getJson(ctx, '/week', undefined, '获取每周必看分类')
+    // 个别分类的标题是空的，跳过这些选项
+    const options = (items, labelOf) =>
+      (items || [])
+        .map((item) => ({ label: String(labelOf(item) ?? '').trim(), value: String(item.id ?? '') }))
+        .filter((option) => option.label !== '' && option.value !== '')
+    const categories = options(info.categories, (category) => category.time)
+    const types = options(info.type, (type) => type.title)
+
+    return {
+      lists: [
+        {
+          id: 'weekly',
+          title: '每周必看',
+          filters: [
+            { key: 'category', label: '期数', options: categories, default: categories[0]?.value },
+            // 与app内置的行为一致: 默认选最后一个类型
+            { key: 'type', label: '类型', options: types, default: types[types.length - 1]?.value },
+          ],
+        },
+      ],
+    }
+  },
+
+  /** 每周必看的内容: 选定期数和类型后一次性返回，没有分页 */
+  async list(args, ctx) {
     const data = await getJson(
       ctx,
-      '/search',
-      { main_tag: 0, search_query: args.keyword, page: args.page, o: 'mr' },
-      '搜索',
+      '/week/filter',
+      { id: String(args.filters?.category ?? ''), type: String(args.filters?.type ?? '') },
+      '获取每周必看',
     )
-
-    // 搜索JM号这类精确关键词时，接口不返回列表，而是直接重定向到对应的本子
-    if (data.redirect_aid) {
-      const album = await getJson(ctx, '/album', { id: data.redirect_aid }, '获取漫画')
-      return {
-        comics: [toSummary(ctx, album.id, album.name, (album.author || []).join(', '))],
-        hasMore: false,
-      }
-    }
-
-    const comics = (data.content || []).map((item) => toSummary(ctx, item.id, item.name, item.author))
-    // 每页固定80条，不满80条就是最后一页
-    return { comics, hasMore: comics.length >= 80 }
+    const comics = (data.list || []).map((item) => toSummary(ctx, item.id, item.name, item.author))
+    return { comics, hasMore: false }
   },
 
   // 漫画详情(章节列表)。args.comicId为`search`返回的漫画id
@@ -98,9 +130,15 @@ defineExtractor({
       title: album.name,
       cover: coverUrl(ctx, album.id),
       author: (album.author || []).join(', '),
+      tags: toTags(album.tags),
       intro: album.description,
       chapters,
     }
+  },
+
+  // 漫画在网站上的网页地址(`修正元数据`的对话框里会显示这个链接)
+  async comicUrl(args, ctx) {
+    return `https://${domain(ctx.settings.webDomain)}/album/${args.comicId}`
   },
 
   // 章节的图片列表。args.chapterId为`comic`返回的章节id
@@ -128,6 +166,34 @@ defineExtractor({
     return { pages, headers: { 'user-agent': USER_AGENT } }
   },
 })
+
+/** 关键词搜索与作者搜索共用: main_tag为0时按关键词，为2时按作者 */
+async function searchByMainTag(ctx, mainTag, keyword, page, what) {
+  const data = await getJson(
+    ctx,
+    '/search',
+    { main_tag: mainTag, search_query: keyword, page, o: 'mr' },
+    what,
+  )
+
+  // 搜索JM号这类精确关键词时，接口不返回列表，而是直接重定向到对应的本子
+  if (data.redirect_aid) {
+    const album = await getJson(ctx, '/album', { id: data.redirect_aid }, '获取漫画')
+    return {
+      comics: [toSummary(ctx, album.id, album.name, (album.author || []).join(', '), album.tags)],
+      hasMore: false,
+    }
+  }
+
+  const comics = (data.content || []).map((item) => toSummary(ctx, item.id, item.name, item.author))
+  // 每页固定80条，不满80条就是最后一页
+  return { comics, hasMore: comics.length >= 80 }
+}
+
+/** 标签统一转成去空白的字符串数组 */
+function toTags(tags) {
+  return (tags || []).map((tag) => String(tag).trim()).filter((tag) => tag !== '')
+}
 
 /** 去掉域名前后的协议和斜杠 */
 function domain(value) {
@@ -158,8 +224,8 @@ function coverUrl(ctx, id) {
   return `https://${domain(ctx.settings.coverDomain)}/media/albums/${id}_3x4.jpg`
 }
 
-function toSummary(ctx, id, title, author) {
-  return { id: String(id), title, cover: coverUrl(ctx, id), author }
+function toSummary(ctx, id, title, author, tags) {
+  return { id: String(id), title, cover: coverUrl(ctx, id), author, tags: toTags(tags) }
 }
 
 /** 标记这个异常是线路本身的问题(请求发不出去、状态码不对、返回的不是JSON)，遇到时应该换一条线路 */

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { commands } from '../../bindings.ts'
 import type { JsonValue } from '../../bindings.ts'
 import {
@@ -22,6 +23,8 @@ import { API_DOC } from './apiDoc.ts'
 import { toDisplayJson } from '../../source/validate.ts'
 import { useSourceStore } from '../../source/sourceStore.ts'
 import type { ExtractorFnName, Source } from '../../source/types.ts'
+
+const { t } = useI18n()
 
 const props = defineProps<{
   /** 要编辑的漫画源，id为空表示新建 */
@@ -82,7 +85,7 @@ const metaError = computed(() => sourceStore.getMetaError(draft.value))
 
 // region 测试
 
-const testFn = ref<Extract<ExtractorFnName, 'search' | 'latest' | 'comic' | 'chapters' | 'pages'>>('search')
+const testFn = ref<Extract<ExtractorFnName, 'search' | 'latest' | 'comic' | 'chapters' | 'pages' | 'comicUrl'>>('search')
 const testArgs = reactive({ keyword: '', page: 1, comicId: '', chapterId: '' })
 const testRunning = ref<boolean>(false)
 const testFailed = ref<boolean>(false)
@@ -91,7 +94,7 @@ const testLogs = ref<string[]>([])
 const testElapsedMs = ref<number>(0)
 
 const testFnOptions = computed<SelectOption[]>(() =>
-  ['search', 'latest', 'comic', 'chapters', 'pages'].map((name) => ({
+  ['search', 'latest', 'comic', 'chapters', 'pages', 'comicUrl'].map((name) => ({
     label: name,
     value: name,
     disabled: !meta.value.functions.includes(name),
@@ -135,12 +138,12 @@ async function save() {
   const name = draft.value.name.trim()
   if (name === '') {
     tab.value = 'basic'
-    message.error('请输入漫画源名称')
+    message.error(t('sourcePane.editor.enterName'))
     return
   }
   if (draft.value.script.trim() === '') {
     tab.value = 'script'
-    message.error('extractor脚本不能为空，可以从模板新建，或者粘贴别人分享的脚本')
+    message.error(t('sourcePane.editor.scriptEmpty'))
     return
   }
 
@@ -149,13 +152,13 @@ async function save() {
   const error = sourceStore.getMetaError(draft.value)
   if (error !== undefined) {
     tab.value = 'script'
-    message.error(`extractor脚本有错误，无法保存: ${error.split('\n')[0]}`)
+    message.error(t('sourcePane.editor.scriptError', { error: error.split('\n')[0] }))
     return
   }
   const missingFunction = REQUIRED_FUNCTIONS.find((fn) => !meta.value.functions.includes(fn))
   if (missingFunction !== undefined) {
     tab.value = 'script'
-    message.error(`extractor必须实现\`${missingFunction}()\``)
+    message.error(t('sourcePane.editor.missingFunction', { fn: missingFunction }))
     return
   }
 
@@ -177,7 +180,7 @@ async function save() {
 
     sourceStore.currentSourceId = result.data.id
     await sourceStore.loadSources()
-    message.success('保存成功')
+    message.success(t('sourcePane.editor.saved'))
     showing.value = false
   } finally {
     saving.value = false
@@ -216,20 +219,26 @@ async function insertIndentation(event: KeyboardEvent) {
     <n-dialog
       class="w-210!"
       :showIcon="false"
-      :title="draft.id === '' ? '新建漫画源' : draft.id.startsWith('builtin-') ? '编辑内置漫画源' : '编辑漫画源'"
+      :title="
+        draft.id === ''
+          ? t('sourcePane.editor.newTitle')
+          : draft.id.startsWith('builtin-')
+            ? t('sourcePane.editor.editBuiltinTitle')
+            : t('sourcePane.editor.editTitle')
+      "
       content-style="max-height: 78vh; overflow: auto;"
       @close="showing = false">
       <div class="flex flex-col gap-2">
         <span v-if="draft.id.startsWith('builtin-')" class="text-gray text-sm">
-          这是内置的漫画源，可以直接修改；改错了可以在`漫画源管理`里点`回复默认`还原
+          {{ t('sourcePane.editor.builtinNote') }}
         </span>
         <n-tabs v-model:value="tab" type="line" size="small" animated>
-          <n-tab-pane name="basic" tab="基本">
+          <n-tab-pane name="basic" :tab="t('sourcePane.editor.tab.basic')">
             <div class="flex flex-col gap-2 p-1">
-              <FloatLabelInput v-model:value="draft.name" label="名称(显示在漫画源下拉框里)" size="small" />
+              <FloatLabelInput v-model:value="draft.name" :label="t('sourcePane.editor.nameLabel')" size="small" />
               <div class="flex items-center gap-2">
                 <n-switch v-model:value="draft.enabled" size="small" />
-                <span>启用</span>
+                <span>{{ t('sourcePane.editor.enabled') }}</span>
               </div>
               <span v-if="metaError === undefined" class="text-gray text-sm">
                 extractor: {{ meta.name }}
@@ -238,23 +247,25 @@ async function insertIndentation(event: KeyboardEvent) {
             </div>
           </n-tab-pane>
 
-          <n-tab-pane name="settings" tab="设置" display-directive="show">
+          <n-tab-pane name="settings" :tab="t('sourcePane.editor.tab.settings')" display-directive="show">
             <SettingsForm
               v-if="meta.settingsSchema.length > 0"
               v-model:value="draft.settings"
               :schema="meta.settingsSchema" />
-            <span v-else class="text-gray text-sm">这个extractor没有声明设置项(settingsSchema)</span>
+            <span v-else class="text-gray text-sm">{{ t('sourcePane.editor.noSchema') }}</span>
           </n-tab-pane>
 
-          <n-tab-pane name="script" tab="Extractor">
+          <n-tab-pane name="script" :tab="t('sourcePane.editor.tab.script')">
             <div class="flex flex-col gap-2">
               <div class="min-h-22px flex items-center gap-1">
                 <template v-if="draft.script.trim() === ''">
-                  <span class="text-gray text-sm">把extractor脚本粘贴到这里，接口说明见`API说明`标签页</span>
+                  <span class="text-gray text-sm">{{ t('sourcePane.editor.scriptEmptyHint') }}</span>
                 </template>
                 <template v-else-if="metaError === undefined">
                   <n-tag size="small" :bordered="false">{{ meta.name }}</n-tag>
-                  <span class="text-gray text-sm">实现了: {{ meta.functions.join('、') }}</span>
+                  <span class="text-gray text-sm">
+                    {{ t('sourcePane.editor.implemented', { functions: meta.functions.join('、') }) }}
+                  </span>
                 </template>
               </div>
               <pre
@@ -272,27 +283,27 @@ async function insertIndentation(event: KeyboardEvent) {
             </div>
           </n-tab-pane>
 
-          <n-tab-pane name="test" tab="测试">
+          <n-tab-pane name="test" :tab="t('sourcePane.editor.tab.test')">
             <div class="flex flex-col gap-2 p-1">
               <div class="flex items-center gap-1">
                 <n-select v-model:value="testFn" :options="testFnOptions" size="small" class="w-32" />
                 <template v-if="testFn === 'search'">
-                  <n-input v-model:value="testArgs.keyword" size="small" placeholder="关键词" />
+                  <n-input v-model:value="testArgs.keyword" size="small" :placeholder="t('sourcePane.editor.keywordPlaceholder')" />
                   <n-input-number v-model:value="testArgs.page" size="small" :min="1" class="w-27">
-                    <template #prefix>页码</template>
+                    <template #prefix>{{ t('sourcePane.editor.pagePrefix') }}</template>
                   </n-input-number>
                 </template>
                 <template v-else-if="testFn === 'latest'">
                   <n-input-number v-model:value="testArgs.page" size="small" :min="1" class="w-27">
-                    <template #prefix>页码</template>
+                    <template #prefix>{{ t('sourcePane.editor.pagePrefix') }}</template>
                   </n-input-number>
                 </template>
-                <template v-else-if="testFn === 'comic' || testFn === 'chapters'">
-                  <n-input v-model:value="testArgs.comicId" size="small" placeholder="漫画ID" />
+                <template v-else-if="testFn === 'comic' || testFn === 'chapters' || testFn === 'comicUrl'">
+                  <n-input v-model:value="testArgs.comicId" size="small" :placeholder="t('sourcePane.editor.comicIdPlaceholder')" />
                 </template>
                 <template v-else>
-                  <n-input v-model:value="testArgs.comicId" size="small" placeholder="漫画ID" />
-                  <n-input v-model:value="testArgs.chapterId" size="small" placeholder="章节ID" />
+                  <n-input v-model:value="testArgs.comicId" size="small" :placeholder="t('sourcePane.editor.comicIdPlaceholder')" />
+                  <n-input v-model:value="testArgs.chapterId" size="small" :placeholder="t('sourcePane.editor.chapterIdPlaceholder')" />
                 </template>
                 <n-button
                   size="small"
@@ -301,15 +312,15 @@ async function insertIndentation(event: KeyboardEvent) {
                   :loading="testRunning"
                   :disabled="draft.script.trim() === '' || metaError !== undefined"
                   @click="runTest">
-                  运行
+                  {{ t('sourcePane.editor.run') }}
                 </n-button>
               </div>
-              <span class="text-gray text-xs">
-                参数与运行时的一致，`漫画ID`填search返回的id，`章节ID`填comic返回的章节id
+              <span class="text-gray text-xs">{{ t('sourcePane.editor.argsHint') }}</span>
+              <span v-if="testElapsedMs > 0" class="text-gray text-sm">
+                {{ t('sourcePane.editor.elapsed', { ms: testElapsedMs }) }}
               </span>
-              <span v-if="testElapsedMs > 0" class="text-gray text-sm">耗时 {{ testElapsedMs }} 毫秒</span>
               <pre v-if="testLogs.length > 0" class="text-13px whitespace-pre-wrap p-2 bg-gray-2 rounded">
-日志:
+{{ t('sourcePane.editor.logs') }}
 {{ testLogs.join('\n') }}</pre
               >
               <pre
@@ -321,7 +332,7 @@ async function insertIndentation(event: KeyboardEvent) {
             </div>
           </n-tab-pane>
 
-          <n-tab-pane name="api" tab="API说明">
+          <n-tab-pane name="api" :tab="t('sourcePane.editor.tab.api')">
             <div class="flex flex-col gap-3 p-1">
               <div v-for="section in API_DOC" :key="section.title" class="flex flex-col gap-1">
                 <span class="font-bold">{{ section.title }}</span>
@@ -337,8 +348,8 @@ async function insertIndentation(event: KeyboardEvent) {
         </n-tabs>
 
         <div class="flex justify-end gap-2">
-          <n-button size="small" @click="showing = false">取消</n-button>
-          <n-button size="small" type="primary" :loading="saving" @click="save">保存</n-button>
+          <n-button size="small" @click="showing = false">{{ t('common.cancel') }}</n-button>
+          <n-button size="small" type="primary" :loading="saving" @click="save">{{ t('common.save') }}</n-button>
         </div>
       </div>
     </n-dialog>

@@ -36,6 +36,14 @@ test(
     assert.ok(byKeyword.data.comics.length > 0)
     assert.ok(byKeyword.data.comics.every((comic) => /^\d+$/.test(comic.id) && comic.title !== ''))
 
+    // 用搜索结果里某位作者的名称按作者搜索(main_tag=2)，返回的列表形状与关键词搜索一致
+    const author = byKeyword.data.comics[0].author ?? ''
+    assert.ok(author !== '', '搜索结果的作者字段为空，无法验证按作者搜索')
+    const byAuthor = await host.searchAuthor(input(), author, 1)
+    assert.equal(byAuthor.ok, true, byAuthor.error)
+    assert.ok(byAuthor.data.comics.length > 0, '按作者搜索的结果为空')
+    assert.ok(byAuthor.data.comics.every((comic) => /^\d+$/.test(comic.id) && comic.title !== ''))
+
     // 第一本漫画的详情与第一章的图片列表
     const comicId = byKeyword.data.comics[0].id
     const detail = await host.comic(input(), comicId)
@@ -73,5 +81,46 @@ test(
     assert.match(contentType, /^image\//, `content-type不是图片: ${contentType}`)
     const body = Buffer.from(await response.arrayBuffer())
     assert.ok(body.length > 1000, `图片内容太小(${body.length}字节)，可能不是真正的图片`)
+  },
+)
+
+test(
+  'JM(JS版): lists → list(每周必看)',
+  { skip: isLive ? false : '设置环境变量JM_LIVE_TEST=1后才会访问线上接口' },
+  async () => {
+    const script = loadTemplate('jm-copy')
+    const { host } = createHarness(script)
+    const meta = await host.describe(script)
+    assert.equal(meta.ok, true, meta.error)
+    const settings = mergeSettings(meta.ok ? meta.data.settingsSchema : [], {})
+    const input = () => ({ sourceId: 'jm-copy', script, settings })
+
+    const defs = await host.listDefs(input())
+    assert.equal(defs.ok, true, defs.error)
+    const weekly = defs.data.find((list) => list.id === 'weekly')
+    assert.ok(weekly !== undefined, '缺少每周必看清单')
+    assert.deepEqual(
+      weekly.filters?.map((filter) => filter.key),
+      ['category', 'type'],
+    )
+    for (const filter of weekly.filters ?? []) {
+      assert.ok(filter.options.length > 0, `${filter.key}没有选项`)
+      assert.ok((filter.default ?? '') !== '', `${filter.key}没有默认值`)
+    }
+
+    // 用默认的期数和类型取内容
+    const filters: Record<string, string> = {}
+    for (const filter of weekly.filters ?? []) {
+      filters[filter.key] = filter.default ?? filter.options[0].value
+    }
+    const outcome = await host.list(input(), 'weekly', 1, filters)
+    assert.equal(outcome.ok, true, outcome.error)
+    assert.ok(outcome.data.comics.length > 0, '每周必看的内容为空')
+    assert.equal(outcome.data.hasMore, false)
+    for (const comic of outcome.data.comics) {
+      assert.match(comic.id, /^\d+$/)
+      assert.ok(comic.title !== '')
+      assert.match(comic.cover ?? '', /^https:\/\/[^/]+\/media\/albums\/\d+_3x4\.jpg$/)
+    }
   },
 )

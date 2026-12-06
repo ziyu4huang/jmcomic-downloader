@@ -1,5 +1,6 @@
 <script setup lang="tsx">
 import { onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { commands } from './bindings.ts'
 import { NAvatar, NButton, NIcon, NTabPane, NTabs, useMessage } from 'naive-ui'
 import LoginDialog from './dialogs/LoginDialog.vue'
@@ -16,6 +17,8 @@ import WeeklyPane from './panes/WeeklyPane.vue'
 import SourcePane from './panes/SourcePane/SourcePane.vue'
 import { runSelfTest } from './source/extractorHost.ts'
 import { useSourceStore } from './source/sourceStore.ts'
+
+const { t } = useI18n()
 
 const store = useStore()
 
@@ -49,7 +52,7 @@ watch(
       console.error(result.error)
       return
     }
-    message.success('保存配置成功')
+    message.success(t('app.configSaved'))
   },
   { deep: true },
 )
@@ -71,7 +74,7 @@ onMounted(async () => {
       return
     }
     store.userProfile = result.data
-    message.success('自动登录成功')
+    message.success(t('app.autoLoginSuccess'))
   }
   // 确认自定义漫画源的extractor worker能用，结果写入日志
   void runSelfTest()
@@ -81,22 +84,26 @@ onMounted(async () => {
 <template>
   <div v-if="store.config !== undefined" class="h-screen flex overflow-hidden">
     <n-tabs class="h-full w-1/2" v-model:value="store.currentTabName" type="line" size="small" animated>
-      <n-tab-pane class="h-full overflow-auto p-0!" name="search" :tab="tabLabel('搜索')" display-directive="show">
+      <n-tab-pane class="h-full overflow-auto p-0!" name="search" :tab="tabLabel(t('tabs.search'))" display-directive="show">
         <SearchPane />
       </n-tab-pane>
-      <n-tab-pane class="h-full overflow-auto p-0!" name="favorite" :tab="tabLabel('收藏夹')" display-directive="show">
+      <n-tab-pane class="h-full overflow-auto p-0!" name="favorite" :tab="tabLabel(t('tabs.favorite'))" display-directive="show">
         <FavoritePane />
       </n-tab-pane>
-      <n-tab-pane class="h-full overflow-auto p-0!" name="weekly" :tab="tabLabel('每周必看')" display-directive="show">
+      <n-tab-pane class="h-full overflow-auto p-0!" name="weekly" :tab="tabLabel(t('tabs.weekly'))" display-directive="show">
         <WeeklyPane />
       </n-tab-pane>
-      <n-tab-pane class="h-full overflow-auto p-0!" name="downloaded" :tab="tabLabel('本地库存')" display-directive="show">
+      <n-tab-pane
+        class="h-full overflow-auto p-0!"
+        name="downloaded"
+        :tab="tabLabel(t('tabs.downloaded'))"
+        display-directive="show">
         <DownloadedPane />
       </n-tab-pane>
-      <n-tab-pane class="h-full overflow-auto p-0!" name="source" :tab="tabLabel('漫画源')" display-directive="show">
+      <n-tab-pane class="h-full overflow-auto p-0!" name="source" :tab="tabLabel(t('tabs.source'))" display-directive="show">
         <SourcePane />
       </n-tab-pane>
-      <n-tab-pane class="h-full overflow-auto p-0!" name="chapter" :tab="tabLabel('章节详情')" display-directive="show">
+      <n-tab-pane class="h-full overflow-auto p-0!" name="chapter" :tab="tabLabel(t('tabs.chapter'))" display-directive="show">
         <ChapterPane />
       </n-tab-pane>
     </n-tabs>
@@ -108,7 +115,7 @@ onMounted(async () => {
               <PhUser />
             </n-icon>
           </template>
-          登录
+          {{ t('app.login') }}
         </n-button>
         <n-button @click="logViewerShowing = true">
           <template #icon>
@@ -116,7 +123,7 @@ onMounted(async () => {
               <PhClockCounterClockwise />
             </n-icon>
           </template>
-          日志
+          {{ t('app.log') }}
         </n-button>
         <n-button @click="aboutDialogShowing = true">
           <template #icon>
@@ -124,7 +131,7 @@ onMounted(async () => {
               <PhInfo />
             </n-icon>
           </template>
-          关于
+          {{ t('app.about') }}
         </n-button>
         <div v-if="store.userProfile !== undefined" class="flex items-center ml-auto overflow-hidden">
           <n-avatar

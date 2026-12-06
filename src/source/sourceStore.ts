@@ -21,6 +21,7 @@ import type {
   SourceSearchResult,
 } from './types.ts'
 import { useStore } from '../store.ts'
+import { t } from '../i18n/index.ts'
 
 /** 漫画源的extractor脚本还没有元信息时使用的替代值 */
 const EMPTY_META: ExtractorMeta = {
@@ -58,6 +59,14 @@ function logSource(sourceId: string, level: 'info' | 'error', message: string): 
 
 function failure(error: unknown): InvokeFailure {
   return { ok: false, error: error instanceof Error ? error.message : String(error), logs: [], elapsedMs: 0 }
+}
+
+/** 逗号分隔的文本拆成去掉空白项的数组 */
+function splitByComma(text: string): string[] {
+  return text
+    .split(/[,，、]/)
+    .map((item) => item.trim())
+    .filter((item) => item !== '')
 }
 
 export const useSourceStore = defineStore('sourceStore', () => {
@@ -259,6 +268,8 @@ export const useSourceStore = defineStore('sourceStore', () => {
           return extractorHost.comic(input, comicId)
         case 'chapters':
           return extractorHost.chapters(input, comicId)
+        case 'comicUrl':
+          return extractorHost.comicUrl(input, comicId)
         case 'lists':
           return extractorHost.listDefs(input)
         case 'list': {
@@ -275,10 +286,10 @@ export const useSourceStore = defineStore('sourceStore', () => {
   async function search(keyword: string, page: number): Promise<InvokeOutcome<SourceSearchResult>> {
     const source = currentSource.value
     if (source === undefined) {
-      return failure(new Error('请先在`漫画源管理`中添加并启用一个漫画源'))
+      return failure(new Error(t('sourceStore.pickSource')))
     }
     if (searching.value) {
-      return failure(new Error('有搜索正在进行，请稍后再试'))
+      return failure(new Error(t('sourceStore.searchInProgress')))
     }
 
     searching.value = true
@@ -286,7 +297,30 @@ export const useSourceStore = defineStore('sourceStore', () => {
       const outcome = await run(source, (input) => extractorHost.search(input, keyword, page))
       if (outcome.ok) {
         applySearchResult(outcome.data, page)
-        logSource(source.id, 'info', `搜索成功: ${outcome.data.comics.length}条结果，耗时${outcome.elapsedMs}毫秒`)
+        logSource(source.id, 'info', t('sourceStore.searchSuccess', { count: outcome.data.comics.length, ms: outcome.elapsedMs }))
+      }
+      return outcome
+    } finally {
+      searching.value = false
+    }
+  }
+
+  /** 在当前漫画源里按作者搜索(漫画源分页的搜索用) */
+  async function searchAuthor(keyword: string, page: number): Promise<InvokeOutcome<SourceSearchResult>> {
+    const source = currentSource.value
+    if (source === undefined) {
+      return failure(new Error(t('sourceStore.pickSource')))
+    }
+    if (searching.value) {
+      return failure(new Error(t('sourceStore.searchInProgress')))
+    }
+
+    searching.value = true
+    try {
+      const outcome = await run(source, (input) => extractorHost.searchAuthor(input, keyword, page))
+      if (outcome.ok) {
+        applySearchResult(outcome.data, page)
+        logSource(source.id, 'info', t('sourceStore.authorSearchSuccess', { count: outcome.data.comics.length, ms: outcome.elapsedMs }))
       }
       return outcome
     } finally {
@@ -297,10 +331,10 @@ export const useSourceStore = defineStore('sourceStore', () => {
   async function latest(page: number): Promise<InvokeOutcome<SourceSearchResult>> {
     const source = currentSource.value
     if (source === undefined) {
-      return failure(new Error('请先在`漫画源管理`中添加并启用一个漫画源'))
+      return failure(new Error(t('sourceStore.pickSource')))
     }
     if (searching.value) {
-      return failure(new Error('有搜索正在进行，请稍后再试'))
+      return failure(new Error(t('sourceStore.searchInProgress')))
     }
 
     searching.value = true
@@ -335,7 +369,7 @@ export const useSourceStore = defineStore('sourceStore', () => {
     page: number,
   ): Promise<InvokeOutcome<SourceSearchResult>> {
     if (browseSearching.value) {
-      return failure(new Error('有搜索正在进行，请稍后再试'))
+      return failure(new Error(t('sourceStore.searchInProgress')))
     }
 
     browseSearching.value = true
@@ -343,7 +377,30 @@ export const useSourceStore = defineStore('sourceStore', () => {
       const outcome = await run(source, (input) => extractorHost.search(input, keyword, page))
       if (outcome.ok) {
         applyBrowseResult(outcome.data, page)
-        logSource(source.id, 'info', `搜索成功: ${outcome.data.comics.length}条结果，耗时${outcome.elapsedMs}毫秒`)
+        logSource(source.id, 'info', t('sourceStore.searchSuccess', { count: outcome.data.comics.length, ms: outcome.elapsedMs }))
+      }
+      return outcome
+    } finally {
+      browseSearching.value = false
+    }
+  }
+
+  /** 在指定的漫画源里按作者搜索(浏览分页的搜索用) */
+  async function searchAuthorOn(
+    source: Source,
+    keyword: string,
+    page: number,
+  ): Promise<InvokeOutcome<SourceSearchResult>> {
+    if (browseSearching.value) {
+      return failure(new Error(t('sourceStore.searchInProgress')))
+    }
+
+    browseSearching.value = true
+    try {
+      const outcome = await run(source, (input) => extractorHost.searchAuthor(input, keyword, page))
+      if (outcome.ok) {
+        applyBrowseResult(outcome.data, page)
+        logSource(source.id, 'info', t('sourceStore.authorSearchSuccess', { count: outcome.data.comics.length, ms: outcome.elapsedMs }))
       }
       return outcome
     } finally {
@@ -374,7 +431,7 @@ export const useSourceStore = defineStore('sourceStore', () => {
     filters: Record<string, string>,
   ): Promise<InvokeOutcome<SourceSearchResult>> {
     if (browseSearching.value) {
-      return failure(new Error('有清单正在加载，请稍后再试'))
+      return failure(new Error(t('sourceStore.listInProgress')))
     }
 
     browseSearching.value = true
@@ -451,6 +508,12 @@ export const useSourceStore = defineStore('sourceStore', () => {
     return run(source, (input) => extractorHost.comic(input, comicId))
   }
 
+  /** 获取漫画在来源站点上的网页地址，没有实现`comicUrl()`的漫画源或调用失败时返回`undefined` */
+  async function comicUrlOn(source: Source, comicId: string): Promise<string | undefined> {
+    const outcome = await run(source, (input) => extractorHost.comicUrl(input, comicId))
+    return outcome.ok ? outcome.data : undefined
+  }
+
   async function syncComic(source: Source, detail: SourceComicDetail): Promise<Comic> {
     const result = await commands.syncSourceComic(makeSourceComicDraft(source, detail))
     if (result.status === 'error') {
@@ -480,12 +543,51 @@ export const useSourceStore = defineStore('sourceStore', () => {
     }
   }
 
+  /**
+   * 修正`章节详情`分页中已下载漫画的本地元数据(标题/作者/标签/简介)
+   * `cover`不为null时用来源站点的新封面替换本地的cover.jpg
+   */
+  async function fixPickedComicMeta(
+    updates: Pick<SourceComicDetail, 'title' | 'author' | 'tags' | 'intro'> & {
+      cover?: SourceImage | null
+    },
+  ): Promise<InvokeOutcome<Comic>> {
+    const comic = store.pickedComic
+    if (comic?.comicDownloadDir === undefined || comic.comicDownloadDir === null) {
+      return failure(new Error(t('chapter.metaFix.onlyDownloaded')))
+    }
+
+    const result = await commands.fixComicMetadata(
+      comic,
+      updates.title ?? null,
+      // 作者在来源详情里是逗号分隔的字符串，本地元数据里是数组
+      updates.author === undefined ? null : splitByComma(updates.author),
+      updates.tags ?? null,
+      updates.intro ?? null,
+      updates.cover ?? null,
+    )
+    if (result.status === 'error') {
+      const reason = `${result.error.err_title}: ${result.error.message}`
+      console.error(reason)
+      return failure(new Error(reason))
+    }
+
+    const fixed = result.data
+    store.pickedComic = fixed
+    // 本地库存里的同一本也同步更新，避免界面两边显示不一致
+    const index = store.downloadedComics.findIndex((item) => item.id === fixed.id)
+    if (index !== -1) {
+      store.downloadedComics.splice(index, 1, fixed)
+    }
+    return { ok: true, data: fixed, logs: [], state: {}, elapsedMs: 0 }
+  }
+
   /** 重新获取`章节详情`分页中漫画的章节列表，并同步本地库存中的下载状态 */
   async function reloadPickedComic(): Promise<InvokeOutcome<Comic>> {
     const comic = store.pickedComic
     const origin = originOf(comic)
     if (comic === undefined || origin === undefined) {
-      return failure(new Error('请先选择一本来自自定义漫画源的漫画'))
+      return failure(new Error(t('sourceStore.reloadPick')))
     }
 
     let detail: SourceComicDetail
@@ -522,7 +624,7 @@ export const useSourceStore = defineStore('sourceStore', () => {
   async function downloadChapters(comic: Comic, chapterIds: number[], report: (message: string) => void) {
     const origin = originOf(comic)
     if (origin === undefined) {
-      report('这本漫画所属的漫画源不存在或已停用，无法下载')
+      report(t('sourceStore.sourceMissing'))
       logSource('', 'error', `下载《${comic.name}》失败: 所属漫画源不存在或已停用`)
       return
     }
@@ -561,12 +663,12 @@ export const useSourceStore = defineStore('sourceStore', () => {
     const origin = originOf(comic)
     const chapter = comic.chapterInfos.find((chapter) => chapter.chapterId === chapterId)
     if (origin === undefined) {
-      report('这本漫画所属的漫画源不存在或已停用，无法下载')
+      report(t('sourceStore.sourceMissing'))
       logSource('', 'error', `重新下载《${comic.name}》失败: 所属漫画源不存在或已停用`)
       return
     }
     if (chapter === undefined) {
-      report(`漫画\`${comic.name}\`的章节列表中找不到章节ID为\`${chapterId}\`的章节`)
+      report(t('sourceStore.chapterMissing', { name: comic.name, chapterId }))
       return
     }
     await downloadChapter(comic, origin, chapter, (text) => {
@@ -583,13 +685,13 @@ export const useSourceStore = defineStore('sourceStore', () => {
   ) {
     const sourceChapterId = chapter.sourceChapterId
     if (sourceChapterId === undefined || sourceChapterId === null) {
-      report(`《${comic.name}》的章节\`${chapter.chapterTitle}\`缺少来源站点的章节ID，无法下载`)
+      report(t('sourceStore.missingSourceChapterId', { name: comic.name, chapter: chapter.chapterTitle }))
       return
     }
 
     const outcome = await run(origin.source, (input) => extractorHost.pages(input, origin.comicId, sourceChapterId))
     if (!outcome.ok) {
-      report(`获取《${comic.name}》 ${chapter.chapterTitle} 的图片链接失败: ${outcome.error}`)
+      report(t('sourceStore.pagesFailed', { name: comic.name, chapter: chapter.chapterTitle, reason: outcome.error }))
       return
     }
     logSource(
@@ -607,7 +709,7 @@ export const useSourceStore = defineStore('sourceStore', () => {
       comic.source?.cover ?? null,
     )
     if (result.status === 'error') {
-      report(`创建《${comic.name}》 ${chapter.chapterTitle} 的下载任务失败: ${result.error.message}`)
+      report(t('sourceStore.taskFailed', { name: comic.name, chapter: chapter.chapterTitle, reason: result.error.message }))
     } else {
       logSource(origin.source.id, 'info', `已创建《${comic.name}》 ${chapter.chapterTitle} 的下载任务`)
     }
@@ -673,8 +775,10 @@ export const useSourceStore = defineStore('sourceStore', () => {
     getMetaError,
     findSource,
     search,
+    searchAuthor,
     latest,
     searchOn,
+    searchAuthorOn,
     loadListDefs,
     fetchList,
     clearBrowseResults,
@@ -686,6 +790,8 @@ export const useSourceStore = defineStore('sourceStore', () => {
     syncComic,
     pickComic,
     reloadPickedComic,
+    fixPickedComicMeta,
+    comicUrlOn,
     invoke,
     restoreBuiltin,
     downloadChapters,

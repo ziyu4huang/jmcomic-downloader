@@ -53,6 +53,11 @@ const KEYWORDS: Record<string, string> = {
   baozimh: '斗罗大陆',
 }
 
+/** 每个来源按作者搜索用的关键词(只实现了searchAuthor的来源才需要) */
+const AUTHOR_KEYWORDS: Record<string, string> = {
+  komiic: '奥',
+}
+
 for (const template of templateMetas) {
   if (!['copymanga', 'komiic', 'zaimanhua', 'baozimh'].includes(template.id)) {
     continue
@@ -201,5 +206,23 @@ for (const template of templateMetas) {
         `[${template.id}] list(${withFilters.id}): 第1页${filtered.data.comics.length}条, 第2页${filteredPage2.data.comics.length}条`,
       )
     }
+  })
+
+  test(`${template.defaultName}: searchAuthor(作者搜索)`, { skip }, async () => {
+    const meta = await host.describe(script)
+    assert.equal(meta.ok, true, `describe失败: ${meta.error}`)
+    if (!meta.data.functions.includes('searchAuthor')) {
+      console.log(`[${template.id}] 没有实现searchAuthor，跳过`)
+      return
+    }
+    const settings = mergeSettings(meta.data.settingsSchema, {})
+    const input = () => ({ sourceId: `live-${template.id}`, script, settings })
+
+    const outcome = await host.searchAuthor(input(), AUTHOR_KEYWORDS[template.id] ?? '作者', 1)
+    assert.equal(outcome.ok, true, `按作者搜索失败: ${outcome.error}`)
+    assert.ok(outcome.data.comics.length > 0, '按作者搜索的结果为空')
+    console.log(
+      `[${template.id}] searchAuthor: ${outcome.data.comics.length}条, 第一条: ${outcome.data.comics[0].title}`,
+    )
   })
 }

@@ -8,7 +8,7 @@ use std::{
 };
 
 // TODO: 用`#![allow(clippy::used_underscore_binding)]`来消除警告
-use eyre::{eyre, WrapErr};
+use eyre::{eyre, OptionExt, WrapErr};
 use indexmap::IndexMap;
 use tauri::AppHandle;
 use tauri_plugin_opener::OpenerExt;
@@ -24,10 +24,11 @@ use crate::errors::{CommandError, CommandResult};
 use crate::events::{DownloadAllFavoritesEvent, UpdateDownloadedComicsEvent};
 use crate::extensions::{AppHandleExt, EyreReportToMessage, WalkDirEntryExt};
 use crate::responses::{GetUserProfileRespData, GetWeeklyInfoRespData};
+use crate::source::types::SourceImage;
 use crate::types::{
     check_downloaded_chapters_inner, ChapterInfo, Comic, ComicCheckReport, ComicInFavorite,
     ComicInSearch, ComicInWeekly, FavoriteSort, GetFavoriteResult, GetWeeklyResult, LogMetadata,
-    SearchResultVariant, SearchSort,
+    SearchMode, SearchResultVariant, SearchSort,
 };
 use crate::{export, logger, utils};
 
@@ -126,18 +127,19 @@ pub async fn get_user_profile(app: AppHandle) -> CommandResult<GetUserProfileRes
 #[instrument(
     level = "error",
     skip_all,
-    fields(keyword = keyword, page = page, sort = ?sort)
+    fields(keyword = keyword, page = page, sort = ?sort, search_mode = ?search_mode)
 )]
 pub async fn search(
     app: AppHandle,
     keyword: String,
     page: i64,
     sort: SearchSort,
+    search_mode: SearchMode,
 ) -> CommandResult<SearchResultVariant> {
     let jm_client = app.get_jm_client();
 
     let search_resp = jm_client
-        .search(&keyword, page, sort)
+        .search(&keyword, page, sort, search_mode.as_main_tag())
         .await
         .map_err(|err| CommandError::from("搜索失败", err))?;
 
@@ -985,4 +987,73 @@ pub fn open_log_file(path: &str) -> CommandResult<Vec<LogMetadata>> {
     }
 
     Ok(logs)
+}
+
+/// 修正本地库存漫画的元数据(标题、作者、标签、简介)，并可选用来源站点的新封面替换cover.jpg
+/// 只写`元数据.json`与`cover.jpg`，不改变已下载的目录结构；返回修正后的漫画
+#[allow(clippy::needless_pass_by_value)]
+#[tauri::command(async)]
+#[specta::specta]
+#[instrument(level = "error", skip_all, fields(comic_id = comic.id, comic_title = comic.name))]
+pub async fn fix_comic_metadata(
+    app: AppHandle,
+    comic: Comic,
+    name: Option<String>,
+    author: Option<Vec<String>>,
+    tags: Option<Vec<String>>,
+    description: Option<String>,
+    cover: Option<SourceImage>,
+) -> CommandResult<Comic> {
+    fix_comic_metadata_inner(&app, comic, name, author, tags, description, cover)
+        .await
+        .map_err(|err| CommandError::from("修正漫画元数据失败", err))
+}
+
+async fn fix_comic_metadata_inner(
+    app: &AppHandle,
+    comic: Comic,
+    name: Option<String>,
+    author: Option<Vec<String>>,
+    tags: Option<Vec<String>>,
+    description: Option<String>,
+    cover: Option<SourceImage>,
+) -> eyre::Result<Comic> {
+    let comic_download_dir = comic
+        .comic_download_dir
+        .clone()
+        .ok_or_eyre("`comic_download_dir`字段为`None`，只有已下载的漫画才能修正元数据")?;
+    if !comic_download_dir.is_dir() {
+        return Err(eyre!("下载目录`{}`不存在", comic_download_dir.display()));
+    }
+
+    // 从磁盘读一份元数据，在它之上修改，避免把前端内存里的对象(可能落后于磁盘)直接写回
+    let mut metadata = Comic::from_metadata(&comic_download_dir.join("元数据.json"))?;
+
+    if let Some(name) = name {
+        metadata.name = name;
+    }
+    if let Some(author) = author {
+        metadata.author = author.into_iter().map(|author| author.trim().to_string()).filter(|author| !author.is_empty()).collect();
+    }
+    if let Some(tags) = tags {
+        metadata.tags = tags.into_iter().map(|tag| tag.trim().to_string()).filter(|tag| !tag.is_empty()).collect();
+    }
+    if let Some(description) = description {
+        metadata.description = description;
+    }
+
+    // 换封面: 由后端代为下载(来源站点多有防盗链)，写入cover.jpg并更新元数据里记录的封面地址
+    if let Some(cover) = cover.as_ref() {
+        let (img_data, _format) = crate::source::download::fetch_img(app, &cover.url, &cover.headers).await?;
+        let cover_path = comic_download_dir.join("cover.jpg");
+        std::fs::write(&cover_path, &img_data)
+            .wrap_err(format!("写入封面`{}`失败", cover_path.display()))?;
+        if let Some(source) = metadata.source.as_mut() {
+            source.cover = Some(cover.clone());
+        }
+    }
+
+    metadata.save_comic_metadata()?;
+
+    Ok(metadata)
 }

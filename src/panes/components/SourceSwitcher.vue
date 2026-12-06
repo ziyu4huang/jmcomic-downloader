@@ -4,15 +4,25 @@
  * `jm`代表内置JM，其余为自定义漫画源；切换后清空上一个漫画源的结果
  */
 import { computed, h } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { NSelect } from 'naive-ui'
 import { useSourceStore, JM_NATIVE_SOURCE_ID } from '../../source/sourceStore.ts'
+import { builtinId } from '../../source/builtinSources.ts'
+
+const { t } = useI18n()
 
 const sourceStore = useSourceStore()
 
-const options = computed(() => [
-  { label: '禁漫天堂', value: JM_NATIVE_SOURCE_ID },
-  ...sourceStore.enabledSources.map((source) => ({ label: source.name, value: source.id })),
-])
+/** 包子漫画(全年龄内容)排第一，既有的内置JM放到最后 */
+const options = computed(() => {
+  const baozimh = sourceStore.enabledSources.find((source) => source.id === builtinId('baozimh'))
+  const others = sourceStore.enabledSources.filter((source) => source.id !== builtinId('baozimh'))
+  return [
+    ...(baozimh === undefined ? [] : [{ label: baozimh.name, value: baozimh.id }]),
+    ...others.map((source) => ({ label: source.name, value: source.id })),
+    { label: '禁漫天堂', value: JM_NATIVE_SOURCE_ID },
+  ]
+})
 
 function onChange(value: string) {
   sourceStore.browseSourceId = value
@@ -33,8 +43,8 @@ const renderLabel = (option: { label?: string }) =>
     class="w-40%"
     :value="sourceStore.browseSourceId"
     :options="options"
-    placeholder="选择漫画源"
-    aria-label="漫画源"
+    :placeholder="t('sourcePicker.placeholder')"
+    :aria-label="t('sourcePicker.aria')"
     size="small"
     :show-checkmark="false"
     :render-label="renderLabel"

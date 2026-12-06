@@ -1,6 +1,7 @@
 <script setup lang="tsx">
 import { PartialSelectionOptions, SelectionArea, SelectionEvent } from '@viselect/vue'
 import { computed, defineComponent, nextTick, PropType, ref, watch, watchEffect, useTemplateRef } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ChapterInfo, commands, DownloadTaskState } from '../../../bindings.ts'
 import { useStore } from '../../../store.ts'
 import { DropdownOption, NButton, NCheckbox, NDropdown, NIcon, NPopover, NRadioButton, NRadioGroup } from 'naive-ui'
@@ -8,6 +9,8 @@ import { ChapterPaneMode } from '../ChapterPane.vue'
 import { PhPalette } from '@phosphor-icons/vue'
 
 type State = DownloadTaskState | 'Idle'
+
+const { t } = useI18n()
 
 const store = useStore()
 
@@ -92,9 +95,9 @@ function updateSelectedIds({
 const dropdownX = ref<number>(0)
 const dropdownY = ref<number>(0)
 const dropdownShowing = ref<boolean>(false)
-const dropdownOptions: DropdownOption[] = [
+const dropdownOptions = computed<DropdownOption[]>(() => [
   {
-    label: '勾选',
+    label: t('checkboxMenu.check'),
     key: 'check',
     props: {
       onClick: () => {
@@ -104,7 +107,7 @@ const dropdownOptions: DropdownOption[] = [
     },
   },
   {
-    label: '取消勾选',
+    label: t('checkboxMenu.uncheck'),
     key: 'uncheck',
     props: {
       onClick: () => {
@@ -114,7 +117,7 @@ const dropdownOptions: DropdownOption[] = [
     },
   },
   {
-    label: '全选',
+    label: t('checkboxMenu.selectAll'),
     key: 'check-all',
     props: {
       onClick: () => {
@@ -126,7 +129,7 @@ const dropdownOptions: DropdownOption[] = [
     },
   },
   {
-    label: '取消全选',
+    label: t('checkboxMenu.uncheckAll'),
     key: 'uncheck-all',
     props: {
       onClick: () => {
@@ -135,7 +138,7 @@ const dropdownOptions: DropdownOption[] = [
       },
     },
   },
-]
+])
 
 async function showDropdown(e: MouseEvent) {
   dropdownShowing.value = false
@@ -261,8 +264,8 @@ const ChapterCheckbox = defineComponent({
   <div v-if="store.pickedComic !== undefined" class="flex-1 flex flex-col overflow-auto">
     <div class="flex items-center select-none pt-2 gap-1 px-2">
       <n-radio-group v-model:value="chapterPaneMode" size="small">
-        <n-radio-button value="download">下载</n-radio-button>
-        <n-radio-button value="export">导出</n-radio-button>
+        <n-radio-button value="download">{{ t('chapter.mode.download') }}</n-radio-button>
+        <n-radio-button value="export">{{ t('chapter.mode.export') }}</n-radio-button>
       </n-radio-group>
       <n-popover placement="bottom" trigger="hover" raw>
         <template #trigger>
@@ -271,21 +274,21 @@ const ChapterCheckbox = defineComponent({
         <div class="flex flex-col gap-1 text-xs leading-5 bg-white p-2 rounded-lg">
           <div class="flex items-center gap-2">
             <span class="h-3.5 w-3.5 shrink-0 rounded border border-solid border-orange bg-orange-1" />
-            <span>仅 曾导出过PDF</span>
+            <span>{{ t('chapter.export.legendPdfOnly') }}</span>
           </div>
           <div class="flex items-center gap-2">
             <span class="h-3.5 w-3.5 shrink-0 rounded border border-solid border-fuchsia bg-fuchsia-1" />
-            <span>仅 曾导出过CBZ</span>
+            <span>{{ t('chapter.export.legendCbzOnly') }}</span>
           </div>
           <div class="flex items-center gap-2">
             <span class="h-3.5 w-3.5 shrink-0 rounded border border-solid border-indigo bg-indigo-2" />
-            <span>曾导出过PDF+CBZ</span>
+            <span>{{ t('chapter.export.legendBoth') }}</span>
           </div>
         </div>
       </n-popover>
-      <n-button class="ml-auto" size="small" @click="props.reload">刷新</n-button>
-      <n-button size="small" type="primary" @click="exportCbz">导出cbz</n-button>
-      <n-button size="small" type="primary" @click="exportPdf">导出pdf</n-button>
+      <n-button class="ml-auto" size="small" @click="props.reload">{{ t('chapter.refresh') }}</n-button>
+      <n-button size="small" type="primary" @click="exportCbz">{{ t('downloaded.exportCbz') }}</n-button>
+      <n-button size="small" type="primary" @click="exportPdf">{{ t('downloaded.exportPdf') }}</n-button>
     </div>
 
     <SelectionArea ref="selectionAreaRef" :options="selectionOptions" @move="updateSelectedIds" @start="unselectAll" />

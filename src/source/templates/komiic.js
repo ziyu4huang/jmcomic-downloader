@@ -36,6 +36,32 @@ defineExtractor({
     return { comics: (data.searchComicsAndAuthors?.comics ?? []).map(toSummary), hasMore: false }
   },
 
+  /** 按作者搜索: 先搜作者名，再取这位作者的全部作品(接口一次给出，没有分页) */
+  async searchAuthor(args, ctx) {
+    const body = graphql(
+      `query searchAuthors($keyword: String!) {
+         searchComicsAndAuthors(keyword: $keyword) { authors { id name } }
+       }`,
+      'searchAuthors',
+      { keyword: args.keyword },
+    )
+    const data = await request(ctx, body)
+    const author = (data.searchComicsAndAuthors?.authors ?? [])[0]
+    if (author === undefined) {
+      return { comics: [], hasMore: false }
+    }
+    ctx.log(`匹配到作者: ${author.name}`)
+    const worksBody = graphql(
+      `query comicsByAuthor($authorId: ID!) {
+         getComicsByAuthor(authorId: $authorId) ${COMIC_BODY}
+       }`,
+      'comicsByAuthor',
+      { authorId: String(author.id) },
+    )
+    const worksData = await request(ctx, worksBody)
+    return { comics: (worksData.getComicsByAuthor ?? []).map(toSummary), hasMore: false }
+  },
+
   async latest(args, ctx) {
     const body = graphql(
       `query commonQuery($pagination: Pagination!) {
@@ -49,6 +75,90 @@ defineExtractor({
     const data = await request(ctx, body)
     const comics = data.comics ?? []
     return { comics: comics.map(toSummary), hasMore: comics.length >= 30 }
+  },
+
+  /** 清单是`每周必看`分页的内容来源 */
+  async lists(args, ctx) {
+    const lists = [
+      { id: 'hot', title: '热门' },
+      {
+        id: 'recommend',
+        title: '推荐',
+        filters: [
+          {
+            key: 'period',
+            label: '时间',
+            options: [
+              { label: '本周', value: 'WEEK' },
+              { label: '本月', value: 'MONTH' },
+              { label: '今年', value: 'YEAR' },
+            ],
+          },
+        ],
+      },
+    ]
+
+    // 分类清单的选项来自接口，拿不到就不提供分类清单，不影响其它清单
+    try {
+      const body = graphql(`query allCategory { allCategory { id name } }`, 'allCategory')
+      const data = await request(ctx, body)
+      const categories = data.allCategory ?? []
+      if (categories.length > 0) {
+        lists.push({
+          id: 'category',
+          title: '分类',
+          filters: [
+            {
+              key: 'category',
+              label: '题材',
+              options: categories.map((category) => ({ label: category.name, value: String(category.id) })),
+            },
+          ],
+        })
+      }
+    } catch (error) {
+      ctx.log(`获取分类失败，跳过分类清单: ${error.message.split('\n')[0]}`)
+    }
+
+    return { lists }
+  },
+
+  /** 获取清单内容: `args.filters`是各筛选项选中的值 */
+  async list(args, ctx) {
+    const limit = 30
+    const pagination = {
+      limit,
+      offset: (args.page - 1) * limit,
+      orderBy: 'DATE_UPDATED',
+      asc: false,
+    }
+
+    let operation
+    let query
+    let variables
+    if (args.listId === 'recommend') {
+      operation = 'topRecommendedComics'
+      query = `query ${operation}($period: RecommendationPeriod!, $pagination: Pagination!) {
+        comics: topRecommendedComics(period: $period, pagination: $pagination) ${COMIC_BODY}
+      }`
+      variables = { period: String(args.filters?.period ?? 'WEEK'), pagination }
+    } else if (args.listId === 'category') {
+      operation = 'comicByCategories'
+      query = `query ${operation}($categoryId: [ID!]!, $pagination: Pagination!) {
+        comics: comicByCategories(categoryId: $categoryId, pagination: $pagination) ${COMIC_BODY}
+      }`
+      variables = { categoryId: [String(args.filters?.category ?? '1')], pagination }
+    } else {
+      operation = 'hotComics'
+      query = `query ${operation}($pagination: Pagination!) {
+        comics: hotComics(pagination: $pagination) ${COMIC_BODY}
+      }`
+      variables = { pagination }
+    }
+
+    const data = await request(ctx, graphql(query, operation, variables))
+    const comics = data.comics ?? []
+    return { comics: comics.map(toSummary), hasMore: comics.length >= limit }
   },
 
   async comic(args, ctx) {
@@ -87,9 +197,15 @@ defineExtractor({
       cover: comic.imageUrl,
       author: (comic.authors ?? []).map((author) => author.name).join(', '),
       status: comic.status === 'ONGOING' ? '連載中' : comic.status === 'END' ? '完結' : undefined,
+      tags: (comic.categories ?? []).map((category) => category.name),
       intro: comic.description,
       chapters,
     }
+  },
+
+  /** 漫画在网站上的网页地址(`修正元数据`的对话框里会显示这个链接) */
+  async comicUrl(args, ctx) {
+    return `https://${domain(ctx.settings.domain)}/comic/${args.comicId}`
   },
 
   async pages(args, ctx) {
@@ -166,5 +282,6 @@ function toSummary(comic) {
     cover: comic.imageUrl,
     author: (comic.authors ?? []).map((author) => author.name).join(', '),
     status: comic.status === 'ONGOING' ? '連載中' : comic.status === 'END' ? '完結' : undefined,
+    tags: (comic.categories ?? []).map((category) => category.name),
   }
 }

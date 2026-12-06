@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Comic, commands } from '../../../bindings.ts'
 import { useStore } from '../../../store.ts'
 import { PhFilePdf, PhFileZip, PhFolderOpen } from '@phosphor-icons/vue'
 import { NCheckbox } from 'naive-ui'
 import IconButton from '../../../components/IconButton.vue'
 import { useSourceCover } from '../../../source/useSourceCover.ts'
+
+const { t } = useI18n()
 
 const store = useStore()
 
@@ -88,23 +91,27 @@ async function showComicDownloadDirInFileManager() {
       :draggable="false"
       referrerpolicy="no-referrer" />
     <div class="flex flex-col w-full">
-      <button type="button" class="comic-card-title" :aria-label="`打开漫画：${comic.name}`" @click="pickComic">
+      <button
+        type="button"
+        class="comic-card-title"
+        :aria-label="t('comicCard.openComic', { title: comic.name })"
+        @click="pickComic">
         {{ comic.name }}
       </button>
-      <span class="text-red">作者：{{ comic.author }}</span>
+      <span class="text-red">{{ t('common.author', { author: comic.author.join(', ') }) }}</span>
       <span class="text-sm" :class="chapterProgress.downloaded < chapterProgress.total ? 'text-orange' : 'text-green'">
-        已下载 {{ chapterProgress.downloaded }}/{{ chapterProgress.total }} 话
+        {{ t('downloaded.chapterProgress', { done: chapterProgress.downloaded, total: chapterProgress.total }) }}
       </span>
       <div class="flex mt-auto gap-col-2">
-        <IconButton title="打开下载目录" @click="showComicDownloadDirInFileManager">
+        <IconButton :title="t('common.openDownloadDir')" @click="showComicDownloadDirInFileManager">
           <PhFolderOpen :size="24" />
         </IconButton>
 
-        <IconButton class="ml-auto" title="导出cbz" @click="exportCbz">
+        <IconButton class="ml-auto" :title="t('downloaded.exportedCbz')" @click="exportCbz">
           <PhFileZip :size="24" />
         </IconButton>
 
-        <IconButton title="导出pdf" @click="exportPdf">
+        <IconButton :title="t('downloaded.exportedPdf')" @click="exportPdf">
           <PhFilePdf :size="24" />
         </IconButton>
       </div>

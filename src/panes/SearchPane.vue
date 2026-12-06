@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { commands, SearchSort } from '../bindings.ts'
 import { NButton, NEmpty, NIcon, NInputGroup, NPagination, NSelect, SelectProps, useMessage } from 'naive-ui'
 import { PhMagnifyingGlass } from '@phosphor-icons/vue'
@@ -10,6 +11,8 @@ import SourceComicCard from './SourcePane/components/SourceComicCard.vue'
 import { useStore } from '../store.ts'
 import { useSourceStore } from '../source/sourceStore.ts'
 
+const { t } = useI18n()
+
 const store = useStore()
 
 const sourceStore = useSourceStore()
@@ -17,21 +20,35 @@ const sourceStore = useSourceStore()
 const message = useMessage()
 
 // 内置JM的搜索支持排序，自定义漫画源只有关键词
-const sortOptions: SelectProps['options'] = [
-  { label: '最新', value: 'Latest' },
-  { label: '最多点击', value: 'View' },
-  { label: '最多图片', value: 'Picture' },
-  { label: '最多爱心', value: 'Like' },
-]
+const sortOptions = computed<SelectProps['options']>(() => [
+  { label: t('search.sort.latest'), value: 'Latest' },
+  { label: t('search.sort.view'), value: 'View' },
+  { label: t('search.sort.picture'), value: 'Picture' },
+  { label: t('search.sort.like'), value: 'Like' },
+])
 
 const searchInput = ref<string>('')
 const searching = ref<boolean>(false)
 const sortSelected = ref<SearchSort>('Latest')
 const searchPage = ref<number>(1)
+/** 搜索模式: 按关键词或按作者 */
+const searchMode = ref<'keyword' | 'author'>('keyword')
 /** 自定义漫画源是否已经搜过，用来区分`还没有搜索`与`搜索结果为空` */
 const sourceSearched = ref<boolean>(false)
 
 const isJm = computed(() => sourceStore.browseSourceIsJm)
+
+const modeOptions = computed(() => [
+  { label: t('search.mode.keyword'), value: 'keyword' },
+  { label: t('search.mode.author'), value: 'author' },
+])
+
+// 当前自定义漫画源是否支持按作者搜索(内置JM本身支持)
+const sourceSupportsAuthor = computed(() =>
+  sourceStore.browseSource === undefined
+    ? false
+    : (sourceStore.getMeta(sourceStore.browseSource).functions.includes('searchAuthor') ?? false),
+)
 
 // 切换漫画源后清空上一个漫画源的搜索状态
 watch(
@@ -50,16 +67,16 @@ const jmSearchPageCount = computed(() => {
   return Math.ceil(total / PAGE_SIZE)
 })
 
-async function search(keyword: string, page: number, sort: SearchSort) {
+async function search(keyword: string, page: number, sort: SearchSort, mode: 'keyword' | 'author') {
   if (searching.value) {
-    message.warning('有搜索正在进行，请稍后再试')
+    message.warning(t('search.warn.inProgress'))
     return
   }
 
   searching.value = true
   searchPage.value = page
 
-  const result = await commands.search(keyword, page, sort)
+  const result = await commands.search(keyword, page, sort, mode === 'author' ? 'Author' : 'Keyword')
   if (result.status === 'error') {
     console.error(result.error)
     searching.value = false
@@ -69,7 +86,7 @@ async function search(keyword: string, page: number, sort: SearchSort) {
   if ('SearchResult' in searchResultVariant) {
     const respData = searchResultVariant.SearchResult
     if (respData.content.length === 0) {
-      message.warning('什么都没有搜到，请尝试其他关键词')
+      message.warning(mode === 'author' ? t('search.warn.noAuthorResult') : t('search.warn.noResult'))
       searching.value = false
       return
     }
@@ -82,18 +99,26 @@ async function search(keyword: string, page: number, sort: SearchSort) {
   searching.value = false
 }
 
-async function searchSource(keyword: string, page: number) {
+async function searchSource(keyword: string, page: number, mode: 'keyword' | 'author') {
   const source = sourceStore.browseSource
   if (source === undefined) {
-    message.warning('请先选择一个漫画源')
+    message.warning(t('search.warn.pickSource'))
     return
   }
   if (keyword === '') {
-    message.warning('请输入关键词')
+    message.warning(mode === 'author' ? t('search.warn.enterAuthor') : t('search.warn.enterKeyword'))
+    return
+  }
+  if (mode === 'author' && !sourceSupportsAuthor.value) {
+    // 该漫画源的extractor没有实现作者搜索
+    message.warning(t('search.warn.authorNotSupported', { name: source.name }))
     return
   }
 
-  const outcome = await sourceStore.searchOn(source, keyword, page)
+  const outcome =
+    mode === 'author'
+      ? await sourceStore.searchAuthorOn(source, keyword, page)
+      : await sourceStore.searchOn(source, keyword, page)
   if (!outcome.ok) {
     message.error(outcome.error)
     return
@@ -101,16 +126,17 @@ async function searchSource(keyword: string, page: number) {
 
   sourceSearched.value = true
   if (outcome.data.comics.length === 0) {
-    message.warning('什么都没有搜到，请尝试其他关键词')
+    message.warning(mode === 'author' ? t('search.warn.noAuthorResult') : t('search.warn.noResult'))
   }
 }
 
 /** 两个模式共用入口: 关键词、页码来自各自的输入框 */
 function doSearch(page = 1) {
+  const keyword = searchInput.value.trim()
   if (isJm.value) {
-    void search(searchInput.value.trim(), page, sortSelected.value)
+    void search(keyword, page, sortSelected.value, searchMode.value)
   } else {
-    void searchSource(searchInput.value.trim(), page)
+    void searchSource(keyword, page, searchMode.value)
   }
 }
 </script>
@@ -119,8 +145,16 @@ function doSearch(page = 1) {
   <div class="h-full flex flex-col gap-2">
     <n-input-group class="box-border px-2 pt-2">
       <source-switcher />
+      <n-select
+        class="w-20%"
+        v-model:value="searchMode"
+        :options="modeOptions"
+        :show-checkmark="false"
+        size="small"
+        :aria-label="t('search.mode.aria')"
+        @update:value="doSearch(1)" />
       <float-label-input
-        label="关键词"
+        :label="t('search.inputLabel')"
         size="small"
         v-model:value="searchInput"
         clearable
@@ -132,14 +166,14 @@ function doSearch(page = 1) {
         :options="sortOptions"
         :show-checkmark="false"
         size="small"
-        @update-value="search(searchInput.trim(), 1, $event)" />
+        @update-value="search(searchInput.trim(), 1, $event, searchMode)" />
       <n-button
         :loading="searching || sourceStore.browseSearching"
         type="primary"
         size="small"
         class="w-15%"
-        aria-label="搜索"
-        title="搜索"
+        :aria-label="t('search.aria')"
+        :title="t('search.aria')"
         @click="doSearch(1)">
         <template #icon>
           <n-icon size="22">
@@ -169,7 +203,7 @@ function doSearch(page = 1) {
         class="box-border p-2 pt-0 mt-auto"
         :page-count="jmSearchPageCount"
         :page="searchPage"
-        @update:page="search(searchInput.trim(), $event, sortSelected)" />
+        @update:page="search(searchInput.trim(), $event, sortSelected, searchMode)" />
     </template>
 
     <!-- 自定义漫画源的搜索结果 -->
@@ -183,7 +217,7 @@ function doSearch(page = 1) {
           :source="sourceStore.browseSource"
           :comic="comic" />
       </div>
-      <n-empty v-else-if="sourceSearched" class="p-4" description="什么都没有搜到，请尝试其他关键词" />
+      <n-empty v-else-if="sourceSearched" class="p-4" :description="t('search.warn.noResult')" />
 
       <div
         v-if="sourceSearched && (sourceStore.browsePage > 1 || sourceStore.browseHasMore)"
@@ -191,15 +225,15 @@ function doSearch(page = 1) {
         <n-button
           size="small"
           :disabled="sourceStore.browsePage <= 1 || sourceStore.browseSearching"
-          @click="searchSource(searchInput.trim(), sourceStore.browsePage - 1)">
-          上一页
+          @click="searchSource(searchInput.trim(), sourceStore.browsePage - 1, searchMode)">
+          {{ t('common.prevPage') }}
         </n-button>
-        <span>第 {{ sourceStore.browsePage }} 页</span>
+        <span>{{ t('common.page', { page: sourceStore.browsePage }) }}</span>
         <n-button
           size="small"
           :disabled="!sourceStore.browseHasMore || sourceStore.browseSearching"
-          @click="searchSource(searchInput.trim(), sourceStore.browsePage + 1)">
-          下一页
+          @click="searchSource(searchInput.trim(), sourceStore.browsePage + 1, searchMode)">
+          {{ t('common.nextPage') }}
         </n-button>
       </div>
     </template>

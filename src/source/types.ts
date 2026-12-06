@@ -55,6 +55,8 @@ export interface SourceComicSummary {
   coverHeaders?: Record<string, string>
   author?: string
   status?: string
+  /** 标签(题材)，写进本地库存的元数据里 */
+  tags?: string[]
   intro?: string
 }
 
@@ -109,7 +111,23 @@ export interface SourcePagesResult {
   headers: Record<string, string>
 }
 
-export type ExtractorFnName = 'search' | 'latest' | 'comic' | 'chapters' | 'pages' | 'lists' | 'list'
+/**
+ * extractor可以实现的函数名
+ * `searchAuthor`是可选的作者搜索，参数与返回值和`search`一样(`keyword`传作者名)，
+ * 元信息的`functions`里有它时界面上才会显示`作者`搜索模式
+ * `comicUrl`是可选的网页地址，返回漫画在来源站点上的网页地址，
+ * 元信息的`functions`里有它时`修正元数据`的对话框里才会显示来源链接
+ */
+export type ExtractorFnName =
+  | 'search'
+  | 'searchAuthor'
+  | 'latest'
+  | 'comic'
+  | 'chapters'
+  | 'pages'
+  | 'lists'
+  | 'list'
+  | 'comicUrl'
 
 /** 补上用户没有填写的设置项的默认值 */
 export function mergeSettings(schema: SettingSchemaItem[], settings: Record<string, unknown>): Record<string, unknown> {
@@ -158,7 +176,7 @@ export function makeSourceComicDraft(source: Source, detail: SourceComicDetail):
     series_id: '',
     comment_total: '',
     author: detail.author === undefined || detail.author === '' ? [] : [detail.author],
-    tags: [],
+    tags: detail.tags ?? [],
     works: [],
     actors: [],
     related_list: [],

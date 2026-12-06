@@ -4,16 +4,28 @@ import { ref } from 'vue'
 import { path } from '@tauri-apps/api'
 import { appDataDir } from '@tauri-apps/api/path'
 import { useStore } from '../../store.ts'
-import { NButton, NDialog, NTabs, NTabPane, NModal } from 'naive-ui'
+import { useI18n } from 'vue-i18n'
+import { currentLocale, LOCALE_OPTIONS, setLocale } from '../../i18n/index.ts'
+import type { AppLocale } from '../../i18n/index.ts'
+import { NButton, NDialog, NForm, NFormItem, NSelect, NTabs, NTabPane, NModal } from 'naive-ui'
 import DownloadSettings from './components/DownloadSettings.vue'
 import NetworkSettings from './components/NetworkSettings.vue'
 import ExportSettings from './components/ExportSettings.vue'
+
+const { t } = useI18n()
 
 const store = useStore()
 
 const showing = defineModel<boolean>('showing', { required: true })
 
 const currentTabName = ref<string>('download_settings')
+
+const selectedLocale = ref<AppLocale>(currentLocale())
+
+function onLocaleChange(locale: AppLocale) {
+  selectedLocale.value = locale
+  setLocale(locale)
+}
 
 async function showConfigInFileManager() {
   const configName = 'config.json'
@@ -30,18 +42,34 @@ async function showConfigInFileManager() {
     <n-dialog class="w-140!" :showIcon="false" content-style="" @close="showing = false">
       <div class="flex flex-col gap-row-2">
         <n-tabs class="h-full" v-model:value="currentTabName" type="line" size="small" animated>
-          <n-tab-pane name="download_settings" tab="下载相关">
+          <n-tab-pane name="general_settings" :tab="t('settings.tab.general')">
+            <n-form class="pt-2" label-placement="left" size="small">
+              <n-form-item :label="t('settings.general.language')">
+                <n-select
+                  class="w-40"
+                  :value="selectedLocale"
+                  :options="LOCALE_OPTIONS"
+                  :show-checkmark="false"
+                  size="small"
+                  aria-label="Language"
+                  @update:value="onLocaleChange" />
+              </n-form-item>
+            </n-form>
+          </n-tab-pane>
+          <n-tab-pane name="download_settings" :tab="t('settings.tab.download')">
             <DownloadSettings />
           </n-tab-pane>
-          <n-tab-pane name="network_settings" tab="网络相关">
+          <n-tab-pane name="network_settings" :tab="t('settings.tab.network')">
             <NetworkSettings />
           </n-tab-pane>
-          <n-tab-pane name="export_settings" tab="导出相关">
+          <n-tab-pane name="export_settings" :tab="t('settings.tab.export')">
             <ExportSettings />
           </n-tab-pane>
         </n-tabs>
 
-        <n-button class="ml-auto mt-2" size="small" @click="showConfigInFileManager">打开配置目录</n-button>
+        <n-button class="ml-auto mt-2" size="small" @click="showConfigInFileManager">
+          {{ t('settings.openConfigDir') }}
+        </n-button>
       </div>
     </n-dialog>
   </n-modal>

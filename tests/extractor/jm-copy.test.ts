@@ -44,10 +44,10 @@ test('jm-copy: describe', async () => {
 
   assert.equal(meta.ok, true, meta.error)
   assert.equal(meta.data.name, '禁漫天堂(JS版)')
-  assert.deepEqual(meta.data.functions, ['search', 'comic', 'pages'])
+  assert.deepEqual(meta.data.functions, ['search', 'comic', 'pages', 'searchAuthor', 'lists', 'list', 'comicUrl'])
   assert.deepEqual(
     meta.data.settingsSchema.map((setting) => setting.key),
-    ['apiDomain', 'imageDomain', 'coverDomain', 'appVersion'],
+    ['apiDomain', 'imageDomain', 'coverDomain', 'webDomain', 'appVersion'],
   )
   // 默认的API域名有多条线路
   assert.ok(String(meta.data.settingsSchema[0].default).split(',').length >= 3)
@@ -120,6 +120,7 @@ test('jm-copy: 搜索JM号时接口直接重定向到对应的本子', async () 
         coverHeaders: undefined,
         author: '作者甲, 作者乙',
         status: undefined,
+        tags: ['標籤甲', '中文', '後宮'],
         intro: undefined,
       },
     ],
@@ -190,4 +191,56 @@ test('jm-copy: 获取图片列表时线路失效同样会切换线路', async ()
   const outcome = await host.pages(invoke(), '100', '100101')
   assert.equal(outcome.ok, true, outcome.error)
   assert.equal(outcome.data.pages.length, 3)
+})
+
+test('jm-copy: 按作者搜索与关键词搜索是同一接口(main_tag=2)，详情带标签', async () => {
+  const { host, invoke } = await createJm(line('good'))
+
+  // 按作者搜索只返回该作者的本子
+  const byAuthor = await host.searchAuthor(invoke(), '作者甲', 1)
+  assert.equal(byAuthor.ok, true, byAuthor.error)
+  assert.deepEqual(
+    byAuthor.data.comics.map((comic) => comic.id),
+    ['100'],
+  )
+
+  // 详情的标签来自接口的tags字段
+  const detail = await host.comic(invoke(), '100')
+  assert.equal(detail.ok, true, detail.error)
+  assert.deepEqual(detail.data.tags, ['標籤甲', '中文', '後宮'])
+})
+
+test('jm-copy: 每周必看的清单声明与内容，默认期数取第一期、类型取最后一个', async () => {
+  const { host, invoke } = await createJm(line('good'))
+
+  const defs = await host.listDefs(invoke())
+  assert.equal(defs.ok, true, defs.error)
+  assert.deepEqual(
+    defs.data.map((list) => list.id),
+    ['weekly'],
+  )
+  const weekly = defs.data[0]
+  assert.deepEqual(
+    weekly.filters?.map((filter) => filter.key),
+    ['category', 'type'],
+  )
+  assert.deepEqual(
+    weekly.filters?.[0]?.options.map((option) => option.value),
+    ['1', '2'],
+  )
+  assert.equal(weekly.filters?.[0]?.default, '1')
+  assert.equal(weekly.filters?.[1]?.default, '20')
+
+  const filters: Record<string, string> = {}
+  for (const filter of weekly.filters ?? []) {
+    filters[filter.key] = filter.default ?? filter.options[0].value
+  }
+  const outcome = await host.list(invoke(), 'weekly', 1, filters)
+  assert.equal(outcome.ok, true, outcome.error)
+  assert.deepEqual(
+    outcome.data.comics.map((comic) => comic.id),
+    ['100', '500000'],
+  )
+  assert.equal(outcome.data.comics[0].title, 'JM本子100')
+  assert.equal(outcome.data.hasMore, false)
 })

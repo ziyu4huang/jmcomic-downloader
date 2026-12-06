@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { commands, events } from '../../bindings.ts'
 import { open } from '@tauri-apps/plugin-dialog'
 import { PhFolderOpen, PhGearSix } from '@phosphor-icons/vue'
@@ -10,6 +11,8 @@ import CompletedProgresses from './components/CompletedProgresses.vue'
 import { ProgressData } from '../../types.ts'
 import ExportProgresses from './components/ExportProgresses.vue'
 import { NButton, NIcon, NInput, NInputGroup, NInputGroupLabel, NTabPane, NTabs } from 'naive-ui'
+
+const { t } = useI18n()
 
 const store = useStore()
 
@@ -26,7 +29,7 @@ onMounted(async () => {
       } else if (event === 'Sleeping') {
         const progressData = store.progresses.get(data.chapterId)
         if (progressData !== undefined) {
-          progressData.indicator = `将在${data.remainingSec}秒后继续下载`
+          progressData.indicator = t('downloadState.sleeping', { seconds: data.remainingSec })
         }
       } else if (event === 'TaskCreate') {
         const { chapterInfo, downloadedImgCount, totalImgCount } = data
@@ -34,7 +37,7 @@ onMounted(async () => {
         store.progresses.set(chapterInfo.chapterId, {
           ...data,
           percentage: 0,
-          indicator: `排队中 ${downloadedImgCount}/${totalImgCount}`,
+          indicator: t('downloadState.queueWithCount', { done: downloadedImgCount, total: totalImgCount }),
         })
       } else if (event === 'TaskUpdate') {
         const { chapterId, state, downloadedImgCount, totalImgCount } = data
@@ -60,15 +63,15 @@ onMounted(async () => {
 
         let indicator = ''
         if (state === 'Pending') {
-          indicator = `排队中`
+          indicator = t('downloadState.queue')
         } else if (state === 'Downloading') {
-          indicator = `下载中`
+          indicator = t('downloadState.downloading')
         } else if (state === 'Paused') {
-          indicator = `已暂停`
+          indicator = t('downloadState.paused')
         } else if (state === 'Completed') {
-          indicator = `下载完成`
+          indicator = t('downloadState.completed')
         } else if (state === 'Failed') {
-          indicator = `下载失败`
+          indicator = t('downloadState.failed')
         }
         if (totalImgCount !== 0) {
           indicator += ` ${downloadedImgCount}/${totalImgCount}`
@@ -176,7 +179,7 @@ async function selectDownloadDir() {
   <div v-if="store.config !== undefined" class="flex flex-col flex-1 overflow-auto">
     <div class="flex gap-1 box-border px-2 pt-2.5">
       <n-input-group class="">
-        <n-input-group-label size="small">下载目录</n-input-group-label>
+        <n-input-group-label size="small">{{ t('progresses.downloadDir') }}</n-input-group-label>
         <n-input v-model:value="store.config.downloadDir" size="small" readonly @click="selectDownloadDir" />
         <n-button class="w-10" size="small" @click="showDownloadDirInFileManager">
           <template #icon>
@@ -192,17 +195,17 @@ async function selectDownloadDir() {
             <PhGearSix />
           </n-icon>
         </template>
-        配置
+        {{ t('progresses.config') }}
       </n-button>
     </div>
     <n-tabs class="h-full overflow-auto" v-model:value="store.progressesPaneTabName" type="line" size="small">
-      <n-tab-pane class="h-full p-0! overflow-auto" name="uncompleted" tab="未完成">
+      <n-tab-pane class="h-full p-0! overflow-auto" name="uncompleted" :tab="t('progresses.tab.uncompleted')">
         <UncompletedProgresses />
       </n-tab-pane>
-      <n-tab-pane class="h-full p-0! overflow-auto" name="completed" tab="已完成">
+      <n-tab-pane class="h-full p-0! overflow-auto" name="completed" :tab="t('progresses.tab.completed')">
         <CompletedProgresses />
       </n-tab-pane>
-      <n-tab-pane class="h-full p-0! overflow-auto" name="export" tab="导出进度" display-directive="show">
+      <n-tab-pane class="h-full p-0! overflow-auto" name="export" :tab="t('progresses.tab.export')" display-directive="show">
         <ExportProgresses />
       </n-tab-pane>
 

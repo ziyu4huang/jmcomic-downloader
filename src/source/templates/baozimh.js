@@ -72,10 +72,28 @@ defineExtractor({
     return { comics: parseCards(page), hasMore: false }
   },
 
-  /** 清单是`每周必看`分页的内容来源: 一个清单对应站内一个列表页 */
+  /** 清单是`每周必看`分页的内容来源: 一个清单对应站内一个列表页或首页的一个区块 */
   async lists(args, ctx) {
     return {
       lists: [
+        // 站内唯一的排行: 首页的`热门漫画`区块(带名次，没有周榜/月榜)
+        { id: 'hot', title: '热门漫画' },
+        {
+          id: 'recommend',
+          title: '推荐',
+          filters: [
+            {
+              key: 'section',
+              label: '板块',
+              options: [
+                { label: '推薦國漫', value: '推薦國漫' },
+                { label: '推薦韓漫', value: '推薦韓漫' },
+                { label: '推薦日漫', value: '推薦日漫' },
+                { label: '熱血漫畫', value: '熱血漫畫' },
+              ],
+            },
+          ],
+        },
         { id: 'new', title: '最新' },
         {
           id: 'classify',
@@ -118,6 +136,22 @@ defineExtractor({
                 }),
               ],
             },
+            {
+              // 分类的第4个筛选: 按标题首字母(站点的filter参数)
+              key: 'filter',
+              label: '首字母',
+              options: [
+                { label: '全部', value: '' },
+                { label: 'ABCD', value: 'ABCD' },
+                { label: 'EFGH', value: 'EFGH' },
+                { label: 'IJKL', value: 'IJKL' },
+                { label: 'MNOP', value: 'MNOP' },
+                { label: 'QRST', value: 'QRST' },
+                { label: 'UVW', value: 'UVW' },
+                { label: 'XYZ', value: 'XYZ' },
+                { label: '0-9', value: '0-9' },
+              ],
+            },
           ],
         },
       ],
@@ -127,12 +161,20 @@ defineExtractor({
   /** 获取清单内容: `args.filters`是各筛选项选中的值(空字符串表示全部) */
   async list(args, ctx) {
     const webDomain = domain(ctx.settings.webDomain)
+    if (args.listId === 'hot' || args.listId === 'recommend') {
+      // 首页的排行和推荐区块一次性给出，没有分页
+      const resp = await gkFetch(ctx, `https://${webDomain}/`)
+      const page = ctx.html.parse(resp.text())
+      const title = args.listId === 'hot' ? '熱門漫畫' : String(args.filters?.section ?? '推薦國漫')
+      return { comics: parseHomeSection(page, title), hasMore: false }
+    }
+
     let pageUrl
     if (args.listId === 'classify') {
       // 站点的分类页不接受空值的筛选参数(会返回404)，也不会保留page=1(会301跳转)，
       // 所以只带上真正选中的筛选，页码大于1时才带page
       const query = new URLSearchParams()
-      for (const key of ['region', 'state', 'type']) {
+      for (const key of ['region', 'state', 'type', 'filter']) {
         const value = String(args.filters?.[key] ?? '')
         if (value !== '') {
           query.set(key, value)
@@ -197,9 +239,16 @@ defineExtractor({
           : tags[0] === '已完結' || tags[0] === '已完结'
             ? '已完結'
             : undefined,
+      // 第一个标签是连载状态，其余的才是题材
+      tags: tags.slice(tags[0] === '連載中' || tags[0] === '已完結' || tags[0] === '连载中' || tags[0] === '已完结' ? 1 : 0),
       intro: page.select('p.comics-detail__desc')?.text().trim(),
       chapters,
     }
+  },
+
+  /** 漫画在网站上的网页地址(`修正元数据`的对话框里会显示这个链接) */
+  async comicUrl(args, ctx) {
+    return `https://${domain(ctx.settings.webDomain)}${args.comicId}`
   },
 
   async pages(args, ctx) {
@@ -257,6 +306,17 @@ function parseCards(page) {
     comics.push({ id: href, title, cover: unwrapCover(new URL(rawCover, 'https://x').href) })
   }
   return comics
+}
+
+/** 按区块标题解析首页的一个板块(热门漫画、推荐国漫等)，板块一次性给出全部内容 */
+function parseHomeSection(page, title) {
+  for (const section of page.selectAll('.index-recommend-items')) {
+    const sectionTitle = section.select('.catalog-title')?.text().trim()
+    if (sectionTitle === title) {
+      return parseCards(section)
+    }
+  }
+  throw new Error(`首页里没有找到名为\`${title}\`的板块，网站可能改版了`)
 }
 
 /** 别的站的封面被包在网站的缩放器里，会返回500，把原始地址取出来 */

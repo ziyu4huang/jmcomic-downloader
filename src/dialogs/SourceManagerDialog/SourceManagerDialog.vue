@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { open, save } from '@tauri-apps/plugin-dialog'
 import { commands } from '../../bindings.ts'
 import type { JsonValue } from '../../bindings.ts'
@@ -11,6 +12,8 @@ import SourceEditorDialog from './SourceEditorDialog.vue'
 import { builtinTemplates } from '../../source/templates/index.ts'
 import { useSourceStore } from '../../source/sourceStore.ts'
 import type { Source } from '../../source/types.ts'
+
+const { t } = useI18n()
 
 const showing = defineModel<boolean>('showing', { required: true })
 
@@ -49,7 +52,7 @@ function duplicate(source: Source) {
   editing.value = {
     ...source,
     id: '',
-    name: `${source.name}(副本)`,
+    name: t('sourcePane.manager.duplicateSuffix', { name: source.name }),
     settings: { ...source.settings },
     builtin: false,
     templateId: undefined,
@@ -83,7 +86,7 @@ async function toggleEnabled(source: Source, enabled: boolean) {
 /** 内置漫画源回复默认: 删除它的覆盖文件，回到app内置的内容 */
 async function restoreBuiltin(source: Source) {
   await sourceStore.restoreBuiltin(source)
-  message.success(`已把\`${source.name}\`回复为默认`)
+  message.success(t('sourcePane.manager.restoreDone', { name: source.name }))
 }
 
 async function removeSource(source: Source) {
@@ -93,11 +96,14 @@ async function removeSource(source: Source) {
     return
   }
   await sourceStore.loadSources()
-  message.success(`已删除漫画源\`${source.name}\``)
+  message.success(t('sourcePane.manager.deleteDone', { name: source.name }))
 }
 
 async function importSources() {
-  const selected = await open({ multiple: true, filters: [{ name: '漫画源文件', extensions: ['json'] }] })
+  const selected = await open({
+    multiple: true,
+    filters: [{ name: t('sourcePane.manager.fileFilter'), extensions: ['json'] }],
+  })
   if (selected === null) {
     return
   }
@@ -108,12 +114,15 @@ async function importSources() {
     return
   }
   await sourceStore.loadSources()
-  message.success(`导入了${result.data.length}个漫画源`)
+  message.success(t('sourcePane.manager.imported', { count: result.data.length }))
 }
 
 async function exportSource(source: Source) {
   const fileName = `${source.name.replace(/[\\/:*?"<>|]/g, '_')}.json`
-  const path = await save({ defaultPath: fileName, filters: [{ name: '漫画源文件', extensions: ['json'] }] })
+  const path = await save({
+    defaultPath: fileName,
+    filters: [{ name: t('sourcePane.manager.fileFilter'), extensions: ['json'] }],
+  })
   if (path === null) {
     return
   }
@@ -122,7 +131,7 @@ async function exportSource(source: Source) {
     message.error(`${result.error.err_title}: ${result.error.message}`)
     return
   }
-  message.success('导出成功')
+  message.success(t('sourcePane.manager.exportDone'))
 }
 
 function metaDescription(source: Source): string {
@@ -131,7 +140,7 @@ function metaDescription(source: Source): string {
     return error.split('\n')[0]
   }
   const meta = sourceStore.getMeta(source)
-  return meta.description === '' ? '没有说明' : meta.description
+  return meta.description === '' ? t('sourcePane.manager.noDescription') : meta.description
 }
 </script>
 
@@ -140,16 +149,11 @@ function metaDescription(source: Source): string {
     <n-dialog
       class="w-200!"
       :showIcon="false"
-      title="漫画源管理"
+      :title="t('sourcePane.manager.title')"
       content-style="max-height: 78vh; overflow: auto;"
       @close="showing = false">
       <div class="flex flex-col gap-2">
-        <span class="text-gray text-sm">
-          带
-          <span class="mx-1"><n-tag size="tiny" type="info" :bordered="false">内置</n-tag></span>
-          标记的漫画源随app提供、可以直接使用:
-          可以修改它的设置或脚本，点`回复默认`还原；点`复制`另存为独立的自定义漫画源，随便修改都不影响内置的
-        </span>
+        <span class="text-gray text-sm">{{ t('sourcePane.manager.builtinHint') }}</span>
 
         <div class="flex items-center gap-1">
           <n-dropdown :options="templateOptions" @select="createFromTemplate">
@@ -159,7 +163,7 @@ function metaDescription(source: Source): string {
                   <PhFilePlus />
                 </n-icon>
               </template>
-              新建
+              {{ t('sourcePane.manager.new') }}
             </n-button>
           </n-dropdown>
           <n-button size="small" secondary @click="importSources">
@@ -168,14 +172,14 @@ function metaDescription(source: Source): string {
                 <PhUploadSimple />
               </n-icon>
             </template>
-            导入
+            {{ t('sourcePane.manager.import') }}
           </n-button>
         </div>
 
         <!-- 内置漫画源始终存在；这里只在没有自定义漫画源时提示 -->
         <n-empty
           v-if="sourceStore.sources.filter((source) => !source.builtin).length === 0"
-          description="还没有自定义的漫画源，可以复制内置的漫画源来改，或点击`新建`"
+          :description="t('sourcePane.manager.emptyCustom')"
           class="p-2" />
         <div
           v-for="source in sourceStore.sources"
@@ -185,16 +189,20 @@ function metaDescription(source: Source): string {
           <div class="flex flex-col flex-1 min-w-0 gap-1">
             <span class="flex items-center gap-1 font-bold truncate">
               <span class="truncate">{{ source.name }}</span>
-              <n-tag v-if="source.builtin === true" size="tiny" type="info" :bordered="false">内置</n-tag>
-              <n-tag v-if="source.modified === true" size="tiny" type="warning" :bordered="false">已修改</n-tag>
+              <n-tag v-if="source.builtin === true" size="tiny" type="info" :bordered="false">
+                {{ t('sourcePane.manager.builtin') }}
+              </n-tag>
+              <n-tag v-if="source.modified === true" size="tiny" type="warning" :bordered="false">
+                {{ t('sourcePane.manager.modified') }}
+              </n-tag>
             </span>
             <span class="text-gray text-sm truncate" :title="metaDescription(source)">
               {{ metaDescription(source) }}
             </span>
             <span v-if="sourceStore.getMetaError(source) !== undefined" class="text-red text-sm truncate">
-              extractor加载失败: {{ metaDescription(source) }}
+              {{ t('sourcePane.metaError', { error: metaDescription(source) }) }}
             </span>
-            <span v-else class="flex gap-1 flex-wrap">
+            <span v-else class="flex gap-1 flex-wrap" :aria-label="t('sourcePane.manager.functionsAria')">
               <n-tag v-for="fn in sourceStore.getMeta(source).functions" :key="fn" size="tiny" :bordered="false">
                 {{ fn }}
               </n-tag>
@@ -203,30 +211,30 @@ function metaDescription(source: Source): string {
           <n-switch
             size="small"
             :value="source.enabled"
-            :title="source.enabled ? '已启用' : '已停用'"
+            :title="source.enabled ? t('sourcePane.manager.enabled') : t('sourcePane.manager.disabled')"
             @update:value="(checked) => toggleEnabled(source, checked === true)" />
-          <IconButton title="编辑" @click="edit(source)">
+          <IconButton :title="t('sourcePane.manager.edit')" @click="edit(source)">
             <PhPencil :size="20" />
           </IconButton>
-          <IconButton title="复制为自定义漫画源" @click="duplicate(source)">
+          <IconButton :title="t('sourcePane.manager.duplicate')" @click="duplicate(source)">
             <PhCopy :size="20" />
           </IconButton>
           <n-popconfirm
             v-if="source.builtin === true && source.modified === true"
             @positive-click="restoreBuiltin(source)">
-            把设置、启用状态和脚本都回复为app内置的内容，确定吗？
+            {{ t('sourcePane.manager.restoreConfirm') }}
             <template #trigger>
-              <n-button size="small" secondary>回复默认</n-button>
+              <n-button size="small" secondary>{{ t('sourcePane.manager.restore') }}</n-button>
             </template>
           </n-popconfirm>
           <template v-if="source.builtin !== true">
-            <IconButton title="导出" @click="exportSource(source)">
+            <IconButton :title="t('sourcePane.manager.export')" @click="exportSource(source)">
               <PhDownloadSimple :size="20" />
             </IconButton>
             <n-popconfirm @positive-click="removeSource(source)">
-              删除后，已经下载的漫画仍保留在本地库存中，但不能再重新下载或刷新章节。确定删除吗？
+              {{ t('sourcePane.manager.deleteConfirm') }}
               <template #trigger>
-                <IconButton title="删除">
+                <IconButton :title="t('sourcePane.manager.delete')">
                   <PhTrash :size="20" />
                 </IconButton>
               </template>

@@ -1,9 +1,12 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import { NCard } from 'naive-ui'
 import { CategoryRespData, CategorySubRespData, commands } from '../bindings.ts'
 import { useStore } from '../store.ts'
 import IconButton from './IconButton.vue'
 import { PhDownloadSimple, PhFolderOpen } from '@phosphor-icons/vue'
+
+const { t } = useI18n()
 
 const store = useStore()
 
@@ -58,15 +61,23 @@ async function showComicDownloadDirInFileManager() {
       <div class="flex flex-col w-full justify-between">
         <div class="flex flex-col">
           <!-- 用真正的button而不是带点击的span: 键盘可以聚焦，读屏和自动化工具也能识别成按钮 -->
-          <button type="button" class="comic-card-title" @click="pickComic">{{ comicTitle }}</button>
-          <span class="text-red">作者：{{ comicAuthor }}</span>
-          <span class="text-gray">分类：{{ comicCategory.title }} {{ comicCategorySub.title }}</span>
+          <button
+            type="button"
+            class="comic-card-title"
+            :aria-label="t('comicCard.openComic', { title: comicTitle })"
+            @click="pickComic">
+            {{ comicTitle }}
+          </button>
+          <span class="text-red">{{ t('common.author', { author: comicAuthor }) }}</span>
+          <span class="text-gray">
+            {{ t('comicCard.category', { category: comicCategory.title, categorySub: comicCategorySub.title }) }}
+          </span>
         </div>
         <div class="flex">
-          <IconButton v-if="comicDownloaded" title="打开下载目录" @click="showComicDownloadDirInFileManager">
+          <IconButton v-if="comicDownloaded" :title="t('common.openDownloadDir')" @click="showComicDownloadDirInFileManager">
             <PhFolderOpen :size="24" />
           </IconButton>
-          <IconButton class="ml-auto" title="一键下载所有章节" @click="downloadComic">
+          <IconButton class="ml-auto" :title="t('comicCard.downloadAll')" @click="downloadComic">
             <PhDownloadSimple :size="24" />
           </IconButton>
         </div>

@@ -91,6 +91,7 @@ pub fn run() {
             list_source_favorites,
             add_source_favorite,
             remove_source_favorite,
+            fix_comic_metadata,
         ])
         .events(tauri_specta::collect_events![
             DownloadEvent,

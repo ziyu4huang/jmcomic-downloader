@@ -1,6 +1,7 @@
 <script setup lang="tsx">
 import { Comic, commands } from '../../bindings.ts'
 import { computed, nextTick, ref, watch, watchEffect, useTemplateRef } from 'vue'
+import { useI18n } from 'vue-i18n'
 import DownloadedComicCard from './components/DownloadedComicCard.vue'
 import { open } from '@tauri-apps/plugin-dialog'
 import { PhFolderOpen } from '@phosphor-icons/vue'
@@ -9,6 +10,8 @@ import { DropdownOption, NButton, NDropdown, NIcon, NInput, NInputGroup, NInputG
 import { PartialSelectionOptions, SelectionArea, SelectionEvent } from '@viselect/vue'
 import { PhChecks, PhCheck, PhX } from '@phosphor-icons/vue'
 import UpdateDownloadedComicsButton from './components/UpdateDownloadedComicsButton.vue'
+
+const { t } = useI18n()
 
 const store = useStore()
 
@@ -179,9 +182,9 @@ function useDropdown() {
   const dropdownX = ref<number>(0)
   const dropdownY = ref<number>(0)
   const dropdownShowing = ref<boolean>(false)
-  const dropdownOptions: DropdownOption[] = [
+  const dropdownOptions = computed<DropdownOption[]>(() => [
     {
-      label: '勾选',
+      label: t('checkboxMenu.check'),
       key: 'check',
       icon: () => (
         <NIcon size="20">
@@ -196,7 +199,7 @@ function useDropdown() {
       },
     },
     {
-      label: '取消勾选',
+      label: t('checkboxMenu.uncheck'),
       key: 'uncheck',
       icon: () => (
         <NIcon size="20">
@@ -211,7 +214,7 @@ function useDropdown() {
       },
     },
     {
-      label: '全选',
+      label: t('checkboxMenu.selectAll'),
       key: 'select-all',
       icon: () => (
         <NIcon size="20">
@@ -225,7 +228,7 @@ function useDropdown() {
         },
       },
     },
-  ]
+  ])
 
   async function showDropdown(e: MouseEvent) {
     dropdownShowing.value = false
@@ -249,7 +252,7 @@ function useDropdown() {
   <div v-if="store.config !== undefined" class="h-full flex flex-col">
     <div class="flex gap-1 box-border px-2 pt-2">
       <n-input-group>
-        <n-input-group-label size="small">导出目录</n-input-group-label>
+        <n-input-group-label size="small">{{ t('downloaded.exportDir') }}</n-input-group-label>
         <n-input v-model:value="store.config.exportDir" size="small" readonly @click="selectExportDir" />
         <n-button class="w-10" size="small" @click="showExportDirInFileManager">
           <template #icon>
@@ -263,18 +266,19 @@ function useDropdown() {
     </div>
     <div class="flex gap-2 items-center px-2 select-none">
       <div class="animate-pulse text-sm text-red flex flex-col">
-        <div>左键拖动进行框选，右键打开菜单</div>
-        <div>右边的按钮作用于勾选项</div>
+        <div>{{ t('downloaded.hintDrag') }}</div>
+        <div>{{ t('downloaded.hintButtons') }}</div>
       </div>
-      <span class="text-sm text-gray">
-        共 {{ store.downloadedComics.length }} 部漫画，已下载
-        <span :class="downloadedChapterCount < totalChapters ? 'text-red' : 'text-green'">
-          {{ downloadedChapterCount }}/{{ totalChapters }}
-        </span>
-        话
-      </span>
-      <n-button class="ml-auto" type="primary" size="small" @click="exportCbz">导出cbz</n-button>
-      <n-button type="primary" size="small" @click="exportPdf">导出pdf</n-button>
+      <i18n-t class="text-sm text-gray" keypath="downloaded.stats" tag="span" scope="global">
+        <template #comics>{{ store.downloadedComics.length }}</template>
+        <template #progress>
+          <span :class="downloadedChapterCount < totalChapters ? 'text-red' : 'text-green'">
+            {{ downloadedChapterCount }}/{{ totalChapters }}
+          </span>
+        </template>
+      </i18n-t>
+      <n-button class="ml-auto" type="primary" size="small" @click="exportCbz">{{ t('downloaded.exportCbz') }}</n-button>
+      <n-button type="primary" size="small" @click="exportPdf">{{ t('downloaded.exportPdf') }}</n-button>
     </div>
     <SelectionArea ref="selectionAreaRef" :options="selectionOptions" @move="updateSelectedIds" @start="unselectAll" />
     <div

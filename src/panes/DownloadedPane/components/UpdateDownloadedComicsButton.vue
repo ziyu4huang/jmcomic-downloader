@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { MessageReactive, NButton, NPopconfirm, useMessage } from 'naive-ui'
 import { computed, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { commands, events, UpdateDownloadedComicsEvent } from '../../../bindings.ts'
 import { useStore } from '../../../store.ts'
+
+const { t } = useI18n()
 
 const message = useMessage()
 
@@ -25,10 +28,10 @@ let updateMessage: MessageReactive | undefined
 onMounted(async () => {
   await events.updateDownloadedComicsEvent.listen(async ({ payload: updateEvent }) => {
     if (updateEvent.event === 'GetComicStart') {
-      updateMessage = message.loading(`正在获取已下载漫画的最新数据`, { duration: 0 })
+      updateMessage = message.loading(t('updateComics.gettingLatest'), { duration: 0 })
     } else if (updateEvent.event === 'GetComicProgress' && updateMessage !== undefined) {
       const { current, total } = updateEvent.data
-      updateMessage.content = `正在获取已下载漫画的最新数据(${current}/${total})`
+      updateMessage.content = t('updateComics.gettingLatestProgress', { current, total })
     } else if (updateEvent.event === 'CreateDownloadTasksStart') {
       const { comicId, comicTitle, current, total } = updateEvent.data
       progresses.value.set(comicId, {
@@ -40,7 +43,11 @@ onMounted(async () => {
           () => {
             const progressData = progresses.value.get(comicId)
             if (progressData === undefined) return ''
-            return `${progressData.comicTitle} 正在创建下载任务(${progressData.current}/${progressData.total})`
+            return t('updateComics.creatingTasks', {
+              title: progressData.comicTitle,
+              current: progressData.current,
+              total: progressData.total,
+            })
           },
           { duration: 0 },
         ),
@@ -56,7 +63,11 @@ onMounted(async () => {
       const progressData = progresses.value.get(comicId)
       if (progressData) {
         progressData.progressMessage.type = 'success'
-        progressData.progressMessage.content = `${progressData.comicTitle} 创建下载任务完成(${progressData.current}/${progressData.total})`
+        progressData.progressMessage.content = t('updateComics.createdTasks', {
+          title: progressData.comicTitle,
+          current: progressData.current,
+          total: progressData.total,
+        })
         setTimeout(() => {
           progressData.progressMessage.destroy()
           progresses.value.delete(comicId)
@@ -64,7 +75,7 @@ onMounted(async () => {
       }
     } else if (updateEvent.event === 'GetComicEnd' && updateMessage !== undefined) {
       updateMessage.type = 'success'
-      updateMessage.content = '已获取所有已下载漫画的最新数据，并为需要更新的章节创建了下载任务'
+      updateMessage.content = t('updateComics.allLatest')
       setTimeout(() => {
         updateMessage?.destroy()
         updateMessage = undefined
@@ -129,26 +140,26 @@ function handleButtonClick() {
 <template>
   <n-popconfirm :positive-text="null" :negative-text="null" v-model:show="popConfirmShowing">
     <div class="flex flex-col">
-      <div>更新库存是个大任务</div>
-      <div>为了减轻漫画站点服务器的压力</div>
-      <div>将自动调整配置中的下载间隔</div>
-      <div>
-        <span>之后你随时可以在右上角的</span>
-        <span class="bg-gray-2 px-1">配置</span>
-        <span>调整</span>
-      </div>
+      <div>{{ t('updateComics.confirm.line1') }}</div>
+      <div>{{ t('updateComics.confirm.line2') }}</div>
+      <div>{{ t('updateComics.confirm.line3') }}</div>
+      <i18n-t keypath="updateComics.confirm.line4" tag="div" scope="global">
+        <template #config>
+          <span class="bg-gray-2 px-1">{{ t('updateComics.confirm.config') }}</span>
+        </template>
+      </i18n-t>
     </div>
 
     <template #action>
       <n-button size="small" :disabled="rejectButtonDisabled" @click="reject">
-        <span v-if="rejectButtonDisabled">不调整直接下载 ({{ rejectCooldown }})</span>
-        <span v-else>不调整直接下载</span>
+        <span v-if="rejectButtonDisabled">{{ t('updateComics.keepInterval') }} ({{ rejectCooldown }})</span>
+        <span v-else>{{ t('updateComics.keepInterval') }}</span>
       </n-button>
-      <n-button size="small" type="primary" @click="agree">调整并下载</n-button>
+      <n-button size="small" type="primary" @click="agree">{{ t('updateComics.adjustAndDownload') }}</n-button>
     </template>
 
     <template #trigger>
-      <n-button size="small" @click="handleButtonClick">更新库存</n-button>
+      <n-button size="small" @click="handleButtonClick">{{ t('updateComics.button') }}</n-button>
     </template>
   </n-popconfirm>
 </template>

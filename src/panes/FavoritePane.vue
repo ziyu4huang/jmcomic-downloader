@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { commands, FavoriteSort } from '../bindings.ts'
 import { NButton, NEmpty, NPagination, NSelect, NTooltip, SelectProps, useMessage } from 'naive-ui'
 import ComicCard from '../components/ComicCard.vue'
@@ -10,6 +11,8 @@ import { useStore } from '../store.ts'
 import { useSourceStore } from '../source/sourceStore.ts'
 import type { SourceComicSummary } from '../source/types.ts'
 
+const { t } = useI18n()
+
 const store = useStore()
 
 const sourceStore = useSourceStore()
@@ -19,10 +22,10 @@ const message = useMessage()
 const isJm = computed(() => sourceStore.browseSourceIsJm)
 
 // region 内置JM的收藏夹
-const sortOptions: SelectProps['options'] = [
-  { label: '收藏时间', value: 'FavoriteTime' },
-  { label: '更新时间', value: 'UpdateTime' },
-]
+const sortOptions = computed<SelectProps['options']>(() => [
+  { label: t('favorite.sort.favoriteTime'), value: 'FavoriteTime' },
+  { label: t('favorite.sort.updateTime'), value: 'UpdateTime' },
+])
 
 const sortSelected = ref<FavoriteSort>('FavoriteTime')
 const pageSelected = ref<number>(1)
@@ -37,7 +40,7 @@ const favoritePageCount = computed(() => {
   return Math.ceil(total / PAGE_SIZE)
 })
 const folderOptions = computed<SelectProps['options']>(() => [
-  { label: '全部', value: 0 },
+  { label: t('favorite.folderAll'), value: 0 },
   ...(store.getFavoriteResult?.folderList || []).map((folder) => ({
     label: folder.name,
     value: parseInt(folder.FID),
@@ -81,7 +84,7 @@ async function syncFavoriteFolder() {
     return
   }
   await getFavourite(0, 1, 'FavoriteTime')
-  message.success('收藏夹已同步')
+  message.success(t('favorite.syncDone'))
 }
 // endregion
 
@@ -124,16 +127,21 @@ const sourceFavorites = computed(() =>
 
     <div v-if="store.getFavoriteResult !== undefined" class="flex box-border px-2 gap-2">
       <n-tooltip placement="top" trigger="hover">
-        <span>已弃用，请改用</span>
-        <span class="bg-gray-2/30 px-1 rounded">本地库存</span>
-        <span>中的</span>
-        <span class="bg-gray-2/30 px-1 rounded">更新库存</span>
-        <span>按钮</span>
+        <i18n-t keypath="favorite.deprecated" tag="span" scope="global">
+          <template #local>
+            <span class="bg-gray-2/30 px-1 rounded">{{ t('tabs.downloaded') }}</span>
+          </template>
+          <template #update>
+            <span class="bg-gray-2/30 px-1 rounded">{{ t('updateComics.button') }}</span>
+          </template>
+        </i18n-t>
         <template #trigger>
-          <n-button disabled class="ml-auto" size="small">更新漫画</n-button>
+          <n-button disabled class="ml-auto" size="small">{{ t('favorite.updateComics') }}</n-button>
         </template>
       </n-tooltip>
-      <n-button size="small" type="primary" secondary @click="syncFavoriteFolder">收藏不对点我</n-button>
+      <n-button size="small" type="primary" secondary @click="syncFavoriteFolder">
+        {{ t('favorite.syncButton') }}
+      </n-button>
     </div>
 
     <div v-if="store.getFavoriteResult !== undefined" class="flex flex-col gap-row-2 overflow-auto box-border px-2">
@@ -165,11 +173,11 @@ const sourceFavorites = computed(() =>
     <n-empty
       v-if="sourceStore.browseSource === undefined"
       class="p-4"
-      description="请先在`漫画源管理`里启用一个漫画源" />
+      :description="t('favorite.emptyNoSource')" />
     <n-empty
       v-else-if="sourceFavorites.length === 0"
       class="p-4"
-      description="还没有收藏，在搜索或每周必看里点漫画卡片右上角的星号收藏" />
+      :description="t('favorite.emptyNoFavorites')" />
     <div v-else class="flex flex-col gap-row-2 overflow-auto box-border px-2 pt-2">
       <SourceComicCard
         v-for="summary in sourceFavorites.map(favoriteToSummary)"

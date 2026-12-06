@@ -291,6 +291,7 @@ test('校验: comic的返回值会补全成完整的详情结构', async () => {
     coverHeaders: undefined,
     author: '甲, 乙',
     status: undefined,
+    tags: undefined,
     intro: '简介',
     chapters: [
       { id: 'a', title: '第一话', order: 1 },
@@ -485,6 +486,9 @@ test('内置模板: 每个模板都能被describe，并且实现了必需的函�
     for (const name of ['search', 'comic', 'pages']) {
       assert.ok(outcome.data.functions.includes(name), `${id}缺少${name}`)
     }
+    // 能从ID直接拼出网址的模板都实现了comicUrl；zaimanhua的漫画页是拼音slug，不实现
+    const comicUrlExpected = id !== 'zaimanhua' && id !== 'json-api' && id !== 'html-site' && id !== 'signed-api'
+    assert.equal(outcome.data.functions.includes('comicUrl'), comicUrlExpected, `${id}的comicUrl实现情况不对`)
     assert.notEqual(outcome.data.name, '未命名漫画源')
   }
 })

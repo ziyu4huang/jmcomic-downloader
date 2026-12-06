@@ -1,11 +1,14 @@
 <script setup lang="tsx">
 import { commands, events } from '../../../bindings.ts'
 import { computed, defineComponent, nextTick, onMounted, onUnmounted, PropType, ref, watchEffect } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { DropdownOption, NDropdown, NIcon, NProgress } from 'naive-ui'
 import { PhChecks, PhCircleNotch, PhFolderOpen, PhTrash } from '@phosphor-icons/vue'
 import { PartialSelectionOptions, SelectionArea, SelectionEvent } from '@viselect/vue'
 import { useStore } from '../../../store.ts'
 import IconButton from '../../../components/IconButton.vue'
+
+const { t } = useI18n()
 
 type ProgressState = 'Processing' | 'Error' | 'End'
 
@@ -85,7 +88,7 @@ onMounted(() => {
           current: 0,
           total,
           percentage: 0,
-          indicator: 'CBZ创建中',
+          indicator: t('progresses.export.cbzCreating'),
         })
       } else if (exportEvent.event === 'Progress') {
         const { uuid, current } = exportEvent.data
@@ -94,14 +97,14 @@ onMounted(() => {
           progressData.state = 'Processing'
           progressData.current = current
           progressData.percentage = progressData.total === 0 ? 100 : (current / progressData.total) * 100
-          progressData.indicator = `CBZ创建中 ${current}/${progressData.total}`
+          progressData.indicator = `${t('progresses.export.cbzCreating')} ${current}/${progressData.total}`
         }
       } else if (exportEvent.event === 'Error') {
         const { uuid } = exportEvent.data
         const progressData = progresses.value.get(uuid)
         if (progressData !== undefined) {
           progressData.state = 'Error'
-          progressData.indicator = 'CBZ创建失败'
+          progressData.indicator = t('progresses.export.cbzFailed')
         }
       } else if (exportEvent.event === 'End') {
         const { uuid, comicId, chapterExportDir } = exportEvent.data
@@ -112,7 +115,7 @@ onMounted(() => {
           progressData.percentage = 100
           progressData.chapterExportDir = chapterExportDir
           progressData.comicId = comicId
-          progressData.indicator = 'CBZ创建完成'
+          progressData.indicator = t('progresses.export.cbzDone')
         }
         await syncPickedAndDownloadedComic(comicId)
       }
@@ -133,7 +136,7 @@ onMounted(() => {
           current: 0,
           total,
           percentage: 0,
-          indicator: 'PDF创建中',
+          indicator: t('progresses.export.pdfCreating'),
         })
       } else if (exportEvent.event === 'CreateProgress') {
         const { uuid, current } = exportEvent.data
@@ -142,14 +145,14 @@ onMounted(() => {
           progressData.state = 'Processing'
           progressData.current = current
           progressData.percentage = progressData.total === 0 ? 100 : (current / progressData.total) * 100
-          progressData.indicator = `PDF创建中 ${current}/${progressData.total}`
+          progressData.indicator = `${t('progresses.export.pdfCreating')} ${current}/${progressData.total}`
         }
       } else if (exportEvent.event === 'CreateError') {
         const { uuid } = exportEvent.data
         const progressData = progresses.value.get(uuid)
         if (progressData !== undefined) {
           progressData.state = 'Error'
-          progressData.indicator = '创建PDF失败'
+          progressData.indicator = t('progresses.export.pdfFailed')
         }
       } else if (exportEvent.event === 'CreateEnd') {
         const { uuid, comicId, chapterExportDir } = exportEvent.data
@@ -160,7 +163,7 @@ onMounted(() => {
           progressData.percentage = 100
           progressData.chapterExportDir = chapterExportDir
           progressData.comicId = comicId
-          progressData.indicator = 'PDF创建完成'
+          progressData.indicator = t('progresses.export.pdfDone')
         }
         await syncPickedAndDownloadedComic(comicId)
       } else if (exportEvent.event === 'MergeStart') {
@@ -173,7 +176,7 @@ onMounted(() => {
           current: 0,
           total,
           percentage: 0,
-          indicator: 'PDF合并中',
+          indicator: t('progresses.export.pdfMerging'),
         })
       } else if (exportEvent.event === 'MergeProgress') {
         const { uuid, current } = exportEvent.data
@@ -182,14 +185,14 @@ onMounted(() => {
           progressData.state = 'Processing'
           progressData.current = current
           progressData.percentage = progressData.total === 0 ? 100 : (current / progressData.total) * 100
-          progressData.indicator = `PDF合并中 ${current}/${progressData.total}`
+          progressData.indicator = `${t('progresses.export.pdfMerging')} ${current}/${progressData.total}`
         }
       } else if (exportEvent.event === 'MergeError') {
         const { uuid } = exportEvent.data
         const progressData = progresses.value.get(uuid)
         if (progressData !== undefined) {
           progressData.state = 'Error'
-          progressData.indicator = 'PDF合并失败'
+          progressData.indicator = t('progresses.export.pdfMergeFailed')
         }
       } else if (exportEvent.event === 'MergeEnd') {
         const { uuid, comicId, chapterExportDir } = exportEvent.data
@@ -200,7 +203,7 @@ onMounted(() => {
           progressData.percentage = 100
           progressData.chapterExportDir = chapterExportDir
           progressData.comicId = comicId
-          progressData.indicator = 'PDF合并完成'
+          progressData.indicator = t('progresses.export.pdfMergeDone')
         }
       }
     })
@@ -241,9 +244,9 @@ function useDropdown() {
   const dropdownX = ref<number>(0)
   const dropdownY = ref<number>(0)
   const dropdownShowing = ref<boolean>(false)
-  const dropdownOptions: DropdownOption[] = [
+  const dropdownOptions = computed<DropdownOption[]>(() => [
     {
-      label: '全选',
+      label: t('checkboxMenu.selectAll'),
       key: 'check-all',
       icon: () => (
         <NIcon size="20">
@@ -262,7 +265,7 @@ function useDropdown() {
       },
     },
     {
-      label: '删除',
+      label: t('progresses.menu.delete'),
       key: 'delete',
       icon: () => (
         <NIcon size="20">
@@ -276,7 +279,7 @@ function useDropdown() {
         },
       },
     },
-  ]
+  ])
 
   async function showDropdown(e: MouseEvent) {
     dropdownShowing.value = false
@@ -365,7 +368,7 @@ const ExportProgress = defineComponent({
           </div>
         )}
         {props.p.chapterExportDir !== undefined && (
-          <IconButton class="ml-auto" title="打开导出目录" onClick={showChapterExportDirInFileManager}>
+          <IconButton class="ml-auto" title={t('progresses.export.openExportDir')} onClick={showChapterExportDirInFileManager}>
             <PhFolderOpen size={24} />
           </IconButton>
         )}
@@ -378,10 +381,10 @@ const ExportProgress = defineComponent({
 <template>
   <div class="h-full export-progresses-selection-container px-2" @contextmenu="showDropdown">
     <SelectionArea :options="selectionOptions" @move="updateSelectedIds" @start="unselectAll" />
-    <div class="flex flex-col">
-      <div class="flex">
-        <span class="ml-auto animate-pulse text-red">左键拖动进行框选，右键打开菜单</span>
-      </div>
+      <div class="flex flex-col">
+        <div class="flex">
+          <span class="ml-auto animate-pulse text-red">{{ t('progresses.hintDrag') }}</span>
+        </div>
 
       <ExportProgress v-for="[uuid, p] in progresses" :key="uuid" :p="p" :uuid="uuid" />
     </div>

@@ -27,9 +27,9 @@ async login(username: string, password: string) : Promise<Result<GetUserProfileR
     else return { status: "error", error: e  as any };
 }
 },
-async search(keyword: string, page: number, sort: SearchSort) : Promise<Result<SearchResultVariant, CommandError>> {
+async search(keyword: string, page: number, sort: SearchSort, searchMode: SearchMode) : Promise<Result<SearchResultVariant, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("search", { keyword, page, sort }) };
+    return { status: "ok", data: await TAURI_INVOKE("search", { keyword, page, sort, searchMode }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -419,6 +419,18 @@ async removeSourceFavorite(sourceId: string, comicId: string) : Promise<Result<S
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+/**
+ * 修正本地库存漫画的元数据(标题、作者、标签、简介)，并可选用来源站点的新封面替换cover.jpg
+ * 只写`元数据.json`与`cover.jpg`，不改变已下载的目录结构；返回修正后的漫画
+ */
+async fixComicMetadata(comic: Comic, name: string | null, author: string[] | null, tags: string[] | null, description: string | null, cover: SourceImage | null) : Promise<Result<Comic, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("fix_comic_metadata", { comic, name, author, tags, description, cover }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
 }
 }
 
@@ -564,6 +576,10 @@ export type LogMetadata = { timestamp: string; level: LogLevel; fields: { [key i
 export type LogSpan = ({ [key in string]: null | boolean | number | string | JsonValue[] | { [key in string]: JsonValue } }) & { name: string }
 export type ProxyMode = "System" | "NoProxy" | "Custom"
 export type RelatedListRespData = { id: string; author: string; name: string; image: string }
+/**
+ * 搜索模式: 按关键词或按作者(接口的main_tag参数)
+ */
+export type SearchMode = "Keyword" | "Author"
 export type SearchResult = { searchQuery: string; total: number; content: ComicInSearch[] }
 export type SearchResultVariant = { SearchResult: SearchResult } | { Comic: Comic }
 export type SearchSort = "Latest" | "View" | "Picture" | "Like"

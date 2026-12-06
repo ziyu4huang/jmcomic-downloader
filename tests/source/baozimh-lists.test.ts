@@ -30,6 +30,24 @@ function pageOf(cards: string[]): string {
   return `<!DOCTYPE html><html><body><div class="comics-card-list">${cards.join('')}</div></body></html>`
 }
 
+/** 首页的一个板块(热门漫画、推荐国漫等)，结构与真实站点的`.index-recommend-items`一致 */
+function homeSection(title: string, cards: string[], isRank = false): string {
+  return `
+    <div class="${isRank ? 'index-rank ' : ''}index-recommend-items">
+      <div class="catalog-head"><h2 class="catalog-title">${title}</h2></div>
+      <div class="pure-g">${cards.join('')}</div>
+    </div>`
+}
+
+/** 首页: 排行与推荐板块各给两三本 */
+function homepage(): string {
+  return `<!DOCTYPE html><html><body><div class="mt-5 index"><div class="l-content">
+    ${homeSection('熱門漫畫', [card('hot-1', '热门漫画1'), card('hot-2', '热门漫画2')], true)}
+    ${homeSection('推薦國漫', [card('cn-rec-1', '推荐国漫1'), card('cn-rec-2', '推荐国漫2')])}
+    ${homeSection('推薦韓漫', [card('kr-rec-1', '推荐韩漫1')])}
+  </div></div></body></html>`
+}
+
 function handleListNew(query: URLSearchParams): string {
   lastListNewQuery = query.toString()
   // 第1页3本，第2页空，模拟翻页到底
@@ -70,7 +88,9 @@ before(async () => {
   server = createServer((request: IncomingMessage, response) => {
     const url = new URL(request.url ?? '/', 'http://localhost')
     void Promise.resolve().then(() => {
-      if (url.pathname === '/list/new') {
+      if (url.pathname === '/') {
+        response.end(homepage())
+      } else if (url.pathname === '/list/new') {
         response.end(handleListNew(url.searchParams))
       } else if (url.pathname === '/classify') {
         response.end(handleClassify(url.searchParams))
@@ -118,26 +138,51 @@ test('包子漫画: describe能看到lists和list', async () => {
   assert.ok(input() !== undefined)
 })
 
-test('包子漫画: lists声明最新与分类，分类带三个筛选项', async () => {
+test('包子漫画: lists声明热门/推荐/最新/分类，分类带四个筛选项', async () => {
   const { host, input } = createInput()
   const outcome = await host.listDefs(input())
 
   assert.equal(outcome.ok, true, outcome.error)
   assert.deepEqual(
     outcome.data.map((list) => list.id),
-    ['new', 'classify'],
+    ['hot', 'recommend', 'new', 'classify'],
   )
   const classify = outcome.data.find((list) => list.id === 'classify')
   assert.ok(classify !== undefined)
   assert.deepEqual(
     classify.filters?.map((filter) => filter.key),
-    ['region', 'state', 'type'],
+    ['region', 'state', 'type', 'filter'],
   )
   // 每个筛选的默认值是第一个选项(全部)
   for (const filter of classify.filters ?? []) {
     assert.equal(filter.default, '')
     assert.equal(filter.options[0]?.label, '全部')
   }
+  // 推荐清单的板块选项是首页的几个推荐区
+  const recommend = outcome.data.find((list) => list.id === 'recommend')
+  assert.deepEqual(
+    recommend?.filters?.[0]?.options.map((option) => option.value),
+    ['推薦國漫', '推薦韓漫', '推薦日漫', '熱血漫畫'],
+  )
+})
+
+test('包子漫画: 热门漫画取自首页的排行榜板块，推荐按板块取内容，都没有分页', async () => {
+  const { host, input } = createInput()
+
+  const hot = await host.list(input(), 'hot', 1, {})
+  assert.equal(hot.ok, true, hot.error)
+  assert.deepEqual(
+    hot.data.comics.map((comic) => comic.title),
+    ['热门漫画1', '热门漫画2'],
+  )
+  assert.equal(hot.data.hasMore, false)
+
+  const recommend = await host.list(input(), 'recommend', 1, { section: '推薦韓漫' })
+  assert.equal(recommend.ok, true, recommend.error)
+  assert.deepEqual(
+    recommend.data.comics.map((comic) => comic.title),
+    ['推荐韩漫1'],
+  )
 })
 
 test('包子漫画: 最新清单能翻页，翻到底后hasMore为false', async () => {
@@ -160,9 +205,9 @@ test('包子漫画: 最新清单能翻页，翻到底后hasMore为false', async 
 test('包子漫画: 分类清单把筛选项带进请求', async () => {
   const { host, input } = createInput()
 
-  const outcome = await host.list(input(), 'classify', 1, { region: 'cn', state: 'serial', type: '' })
+  const outcome = await host.list(input(), 'classify', 1, { region: 'cn', state: 'serial', type: '', filter: 'ABCD' })
   assert.equal(outcome.ok, true, outcome.error)
-  assert.equal(lastClassifyQuery, 'region=cn&state=serial')
+  assert.equal(lastClassifyQuery, 'region=cn&state=serial&filter=ABCD')
   // 命中的筛选各给一本
   assert.deepEqual(
     outcome.data.comics.map((comic) => comic.title),

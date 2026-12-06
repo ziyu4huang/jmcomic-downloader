@@ -56,6 +56,58 @@ defineExtractor({
     return { comics: list.map(toSummary), hasMore: list.length > 0 }
   },
 
+  /** 清单是`每周必看`分页的内容来源 */
+  async lists(args, ctx) {
+    const lists = [{ id: 'update', title: '最近更新' }]
+
+    // 筛选项来自网页版的接口，拿不到就只给一个不带筛选的分类清单
+    let types
+    try {
+      types = await webApi(ctx, 'filter_type')
+    } catch (error) {
+      ctx.log(`获取筛选项失败: ${error.message.split('\n')[0]}`)
+    }
+    const toOptions = (items) =>
+      (items ?? []).map((item) => ({ label: item.name, value: String(item.id ?? item.val ?? '') }))
+
+    const filters = []
+    if ((types?.theme?.length ?? 0) > 0) {
+      filters.push({ key: 'theme', label: '题材', options: toOptions(types.theme) })
+    }
+    if ((types?.audience?.length ?? 0) > 0) {
+      filters.push({ key: 'audience', label: '读者群', options: toOptions(types.audience) })
+    }
+    if ((types?.status?.length ?? 0) > 0) {
+      filters.push({ key: 'status', label: '进度', options: toOptions(types.status) })
+    }
+    lists.push({ id: 'filter', title: '分类', filters })
+
+    return { lists }
+  },
+
+  /** 获取清单内容: `args.filters`是各筛选项选中的值 */
+  async list(args, ctx) {
+    const size = 30
+    if (args.listId === 'filter') {
+      const query = new URLSearchParams()
+      query.set('page', String(args.page))
+      query.set('size', String(size))
+      for (const key of ['theme', 'audience', 'status']) {
+        const value = String(args.filters?.[key] ?? '')
+        if (value !== '') {
+          query.set(key, value)
+        }
+      }
+      const data = await webApi(ctx, `filter?${query.toString()}`)
+      const comics = (data.comicList ?? []).map(toWebSummary)
+      return { comics, hasMore: (args.page - 1) * size + comics.length < data.totalNum }
+    }
+
+    const data = await webApi(ctx, `update_list?page=${args.page}&size=${size}`)
+    const comics = (data.list ?? []).map(toWebSummary)
+    return { comics, hasMore: (args.page - 1) * size + comics.length < data.totalNum }
+  },
+
   async comic(args, ctx) {
     let info = await detail(ctx, args.comicId)
     // 章节列表被隐藏且已登录时，改用网页版的接口拿完整列表
@@ -76,13 +128,16 @@ defineExtractor({
       }
     }
 
-    const tags = (list) => (list ?? []).map((tag) => tag.tag_name).join(', ')
+    const tagNames = (list) => (list ?? []).map((tag) => String(tag.tag_name ?? '').trim()).filter((tag) => tag !== '')
+    const authorNames = tagNames(info.authors)
     return {
       id: String(info.id),
       title: info.title,
       cover: info.cover,
-      author: tags(info.authors),
+      author: authorNames.join(', '),
       status: info.status?.[0]?.tag_name,
+      // 题材标签(接口的字段叫themes)，写进本地库存的元数据里
+      tags: tagNames(info.themes),
       intro: info.description,
       chapters,
     }
@@ -107,6 +162,22 @@ function domain(value) {
     .trim()
     .replace(/^https?:\/\//, '')
     .replace(/\/+$/, '')
+}
+
+/** 网页版的接口(域名是`网页域名`)，返回data字段 */
+async function webApi(ctx, path) {
+  const resp = await ctx.http.get(`https://${domain(ctx.settings.webDomain)}/api/v1/comic1/${path}`, {
+    headers: { 'user-agent': USER_AGENT, accept: 'application/json' },
+    responseType: 'json',
+  })
+  if (resp.status !== 200) {
+    throw new Error(`接口请求失败，状态码(${resp.status}): ${resp.text().slice(0, 200)}`)
+  }
+  const body = resp.json()
+  if (body.errno !== 0) {
+    throw new Error(`接口返回错误(${body.errno}): ${body.errmsg}`)
+  }
+  return body.data
 }
 
 /** 调用接口，返回data字段(各端点的包装方式不同，由调用方自己解) */
@@ -207,6 +278,17 @@ function toSummary(item) {
   return {
     id: String(item.comic_id || item.id),
     title: item.title,
+    cover: item.cover,
+    author: item.authors,
+    status: item.status,
+  }
+}
+
+/** 网页版接口的漫画字段(app版接口用comic_id/title，网页版用id/name) */
+function toWebSummary(item) {
+  return {
+    id: String(item.comicId ?? item.id),
+    title: item.title ?? item.name,
     cover: item.cover,
     author: item.authors,
     status: item.status,

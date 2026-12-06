@@ -1,16 +1,20 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { commands } from '../../bindings.ts'
 import { useStore } from '../../store.ts'
-import { PhFolderOpen } from '@phosphor-icons/vue'
+import { PhFolderOpen, PhPencilSimpleLine } from '@phosphor-icons/vue'
 import IconButton from '../../components/IconButton.vue'
 import ChapterDownloadPanel from './components/ChapterDownloadPanel.vue'
 import ChapterExportPanel from './components/ChapterExportPanel.vue'
+import ComicMetaFixDialog from '../../dialogs/ComicMetaFixDialog.vue'
 import { useSourceCover } from '../../source/useSourceCover.ts'
 import { useSourceStore } from '../../source/sourceStore.ts'
 import { NEmpty, NTag, useMessage } from 'naive-ui'
 
 export type ChapterPaneMode = 'download' | 'export'
+
+const { t } = useI18n()
 
 const store = useStore()
 
@@ -19,6 +23,9 @@ const sourceStore = useSourceStore()
 const message = useMessage()
 
 const chapterPaneMode = ref<ChapterPaneMode>('download')
+
+/** 修正元数据对话框 */
+const metaFixShowing = ref<boolean>(false)
 
 /** 选中的漫画是否来自自定义漫画源 */
 const isSourceComic = computed(() => (store.pickedComic?.source ?? undefined) !== undefined)
@@ -82,9 +89,7 @@ async function showComicDownloadDirInFileManager() {
 
 <template>
   <div class="h-full flex flex-col box-border">
-    <n-empty
-      v-if="store.pickedComic === undefined"
-      description="请先选择漫画(搜索、收藏夹、每周必看、本地库存、漫画源)" />
+    <n-empty v-if="store.pickedComic === undefined" :description="t('chapter.empty')" />
     <template v-else>
       <ChapterDownloadPanel
         v-if="chapterPaneMode === 'download'"
@@ -98,19 +103,25 @@ async function showComicDownloadDirInFileManager() {
         <div class="flex flex-col w-full">
           <span class="font-bold text-lg line-clamp-2">{{ store.pickedComic.name }}</span>
           <n-tag v-if="store.pickedComic.source != null" size="small" :bordered="false" class="mr-auto">
-            漫画源：{{ store.pickedComic.source.sourceName }}
+            {{ t('chapter.sourceTag', { name: store.pickedComic.source.sourceName }) }}
           </n-tag>
-          <span class="text-red">作者：{{ store.pickedComic.author }}</span>
-          <span class="text-gray">标签：{{ store.pickedComic.tags }}</span>
-          <IconButton
-            v-if="store.pickedComic.isDownloaded"
-            class="mt-auto mr-auto"
-            title="打开下载目录"
-            @click="showComicDownloadDirInFileManager">
-            <PhFolderOpen :size="24" />
-          </IconButton>
+          <span class="text-red">{{ t('common.author', { author: store.pickedComic.author.join(', ') }) }}</span>
+          <span class="text-gray">{{ t('common.tags', { tags: store.pickedComic.tags.join('、') }) }}</span>
+          <div v-if="store.pickedComic.isDownloaded" class="mt-auto mr-auto flex gap-1">
+            <IconButton :title="t('chapter.metaFix.buttonTitle')" @click="metaFixShowing = true">
+              <PhPencilSimpleLine :size="24" />
+            </IconButton>
+            <IconButton :title="t('common.openDownloadDir')" @click="showComicDownloadDirInFileManager">
+              <PhFolderOpen :size="24" />
+            </IconButton>
+          </div>
         </div>
       </div>
     </template>
+
+    <ComicMetaFixDialog
+      v-if="store.pickedComic !== undefined && store.pickedComic.isDownloaded"
+      v-model:showing="metaFixShowing"
+      :comic="store.pickedComic" />
   </div>
 </template>

@@ -1,6 +1,7 @@
 <script setup lang="tsx">
 import { ProgressData } from '../../../types.ts'
 import { ref, watchEffect, computed, nextTick, useTemplateRef, defineComponent, PropType } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { PartialSelectionOptions, SelectionArea, SelectionEvent } from '@viselect/vue'
 import { commands } from '../../../bindings.ts'
 import { DropdownOption, NDropdown, NIcon, NProgress, ProgressProps, useMessage } from 'naive-ui'
@@ -15,6 +16,8 @@ import {
   PhClock,
   PhWarningCircle,
 } from '@phosphor-icons/vue'
+
+const { t } = useI18n()
 
 const store = useStore()
 
@@ -73,9 +76,9 @@ function unselectAll({ event, selection }: SelectionEvent) {
 const dropdownX = ref<number>(0)
 const dropdownY = ref<number>(0)
 const dropdownShowing = ref<boolean>(false)
-const dropdownOptions: DropdownOption[] = [
+const dropdownOptions = computed<DropdownOption[]>(() => [
   {
-    label: '全选',
+    label: t('progresses.menu.selectAll'),
     key: 'select-all',
     icon: () => (
       <NIcon size="20">
@@ -99,7 +102,7 @@ const dropdownOptions: DropdownOption[] = [
     },
   },
   {
-    label: '继续',
+    label: t('progresses.menu.resume'),
     key: 'resume',
     icon: () => (
       <NIcon size="20">
@@ -119,7 +122,7 @@ const dropdownOptions: DropdownOption[] = [
     },
   },
   {
-    label: '暂停',
+    label: t('progresses.menu.pause'),
     key: 'pause',
     icon: () => (
       <NIcon size="20">
@@ -148,7 +151,7 @@ const dropdownOptions: DropdownOption[] = [
     },
   },
   {
-    label: '删除',
+    label: t('progresses.menu.delete'),
     key: 'cancel',
     icon: () => (
       <NIcon size="20">
@@ -167,7 +170,7 @@ const dropdownOptions: DropdownOption[] = [
       },
     },
   },
-]
+])
 
 async function showDropdown(e: MouseEvent) {
   dropdownShowing.value = false
@@ -303,7 +306,7 @@ const UncompletedProgress = defineComponent({
 <template>
   <div class="uncompleted-progresses-selection-container h-full flex flex-col px-2" @contextmenu="showDropdown">
     <SelectionArea ref="selectionAreaRef" :options="selectionOptions" @move="updateSelectedIds" @start="unselectAll" />
-    <span class="ml-auto select-none">左键拖动进行框选，右键打开菜单，双击暂停/继续</span>
+    <span class="ml-auto select-none">{{ t('progresses.hintDblclick') }}</span>
     <div class="h-full select-none">
       <UncompletedProgress
         ref="selectableRefs"

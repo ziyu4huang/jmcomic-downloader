@@ -28,6 +28,7 @@ import {
   ExtractorOutputError,
   validateChaptersResult,
   validateComicDetail,
+  validateComicUrl,
   validateListDefs,
   validateMeta,
   validatePages,
@@ -134,6 +135,12 @@ export class ExtractorHost {
     return check(outcome, (data) => validateSearchResult(data, 'search'))
   }
 
+  /** 按作者搜索，参数与返回值和`search`一样，只有实现了`searchAuthor()`的漫画源才有 */
+  async searchAuthor(input: InvokeInput, keyword: string, page: number): Promise<InvokeOutcome<SourceSearchResult>> {
+    const outcome = await this.invoke(input, 'searchAuthor', { keyword, page })
+    return check(outcome, (data) => validateSearchResult(data, 'searchAuthor'))
+  }
+
   async latest(input: InvokeInput, page: number): Promise<InvokeOutcome<SourceSearchResult>> {
     const outcome = await this.invoke(input, 'latest', { page })
     return check(outcome, (data) => validateSearchResult(data, 'latest'))
@@ -164,6 +171,12 @@ export class ExtractorHost {
   async chapters(input: InvokeInput, comicId: string): Promise<InvokeOutcome<SourceChapter[]>> {
     const outcome = await this.invoke(input, 'chapters', { comicId })
     return check(outcome, validateChaptersResult)
+  }
+
+  /** 获取漫画在来源站点上的网页地址，只有实现了`comicUrl()`的漫画源才有 */
+  async comicUrl(input: InvokeInput, comicId: string): Promise<InvokeOutcome<string>> {
+    const outcome = await this.invoke(input, 'comicUrl', { comicId })
+    return check(outcome, validateComicUrl)
   }
 
   async pages(input: InvokeInput, comicId: string, chapterId: string): Promise<InvokeOutcome<SourcePagesResult>> {
