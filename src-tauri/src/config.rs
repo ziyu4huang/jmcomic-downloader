@@ -38,6 +38,10 @@ pub struct Config {
     pub enable_merge_pdf: bool,
     /// 导出跳过模式
     pub export_skip_mode: ExportSkipMode,
+    /// 是否启用本地API服务器(只监听127.0.0.1，供自动化工具控制本app)
+    pub enable_local_api: bool,
+    /// 本地API服务器的端口，被占用时会向后顺延最多10个
+    pub local_api_port: u16,
 }
 
 impl Config {
@@ -130,6 +134,8 @@ impl Config {
             create_pdf_concurrency: cpu_core_num,
             enable_merge_pdf: true,
             export_skip_mode: ExportSkipMode::default(),
+            enable_local_api: true,
+            local_api_port: 7357,
         }
     }
 }

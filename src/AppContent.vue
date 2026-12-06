@@ -17,6 +17,7 @@ import WeeklyPane from './panes/WeeklyPane.vue'
 import SourcePane from './panes/SourcePane/SourcePane.vue'
 import { runSelfTest } from './source/extractorHost.ts'
 import { useSourceStore } from './source/sourceStore.ts'
+import { setupAgentBridge } from './agent/agentBridge.ts'
 
 const { t } = useI18n()
 
@@ -62,6 +63,9 @@ onMounted(async () => {
   document.oncontextmenu = (event) => {
     event.preventDefault()
   }
+  // 开始监听本地API转发来的UI控制请求(切分页/开关对话框/读状态)
+  // 必须在登录之前：登录失败会提前return，不能耽误自动化工具控制界面
+  setupAgentBridge()
   // 获取自定义漫画源列表
   void sourceStore.loadSources()
   // 获取配置

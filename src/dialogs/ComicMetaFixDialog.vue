@@ -10,6 +10,7 @@ import { NButton, NDialog, NInput, NModal, NSelect, useMessage } from 'naive-ui'
 import { commands } from '../bindings.ts'
 import type { Comic, SourceImage } from '../bindings.ts'
 import { useSourceStore } from '../source/sourceStore.ts'
+import { registerAgentDialog } from '../agent/dialogRegistry.ts'
 import { useSourceCover } from '../source/useSourceCover.ts'
 
 const { t } = useI18n()
@@ -20,6 +21,8 @@ const props = defineProps<{
 }>()
 
 const showing = defineModel<boolean>('showing', { required: true })
+// 注册给本地API，让自动化工具能读取/开关这个对话框
+registerAgentDialog('comicMetaFix', showing)
 
 const sourceStore = useSourceStore()
 const message = useMessage()

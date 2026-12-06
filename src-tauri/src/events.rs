@@ -157,3 +157,14 @@ pub enum ExportPdfEvent {
 pub struct LogEvent {
     pub json_raw: String,
 }
+
+/// `本地API`转发给前端的UI控制请求，前端的agentBridge执行后用`agent_ui_response`命令回传结果
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentUiRequest {
+    pub request_id: i64,
+    /// 要执行的动作，如`switchTab`/`openDialog`/`getUiState`
+    pub action: String,
+    /// 动作的参数，由前端agentBridge解释
+    pub args: serde_json::Value,
+}

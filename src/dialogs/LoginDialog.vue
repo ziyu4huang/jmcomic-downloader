@@ -5,6 +5,7 @@ import { commands } from '../bindings.ts'
 import { NButton, NCheckbox, NDialog, NModal, NTooltip, useMessage } from 'naive-ui'
 import FloatLabelInput from '../components/FloatLabelInput.vue'
 import { useStore } from '../store.ts'
+import { registerAgentDialog } from '../agent/dialogRegistry.ts'
 
 const { t } = useI18n()
 
@@ -13,6 +14,8 @@ const store = useStore()
 const message = useMessage()
 
 const showing = defineModel<boolean>('showing', { required: true })
+// 注册给本地API，让自动化工具能读取/开关这个对话框
+registerAgentDialog('login', showing)
 
 const username = ref<string>(store.config?.username ?? '')
 const password = ref<string>(store.config?.password ?? '')

@@ -228,6 +228,7 @@ const en: typeof zhCN = {
       network: 'Network',
       export: 'Export',
       general: 'General',
+      api: 'Local API',
     },
     openConfigDir: 'Open config folder',
     general: {
@@ -291,6 +292,20 @@ const en: typeof zhCN = {
       skipNone: 'No skip, re-export every time',
       skipExisting: 'Skip existing files',
       skipExported: 'Skip chapters exported before',
+    },
+    api: {
+      enable: 'Enable local API (lets automation tools control this app)',
+      port: 'Port',
+      portHint: 'Falls back to the next port (up to 10) when occupied',
+      securityHint:
+        'Listens on 127.0.0.1 only; requests require a Bearer token saved in the config folder (agent_api_token), and the actual port is written to agent_api.port',
+      status: 'Status',
+      running: 'Running (port {port})',
+      stopped: 'Not running',
+      token: 'Token',
+      copy: 'Copy token',
+      copied: 'Copied to clipboard',
+      copyFailed: 'Failed to copy',
     },
   },
 

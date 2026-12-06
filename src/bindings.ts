@@ -431,6 +431,18 @@ async fixComicMetadata(comic: Comic, name: string | null, author: string[] | nul
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+/**
+ * 本地API的状态(设置页的本机API分页显示用)
+ */
+async getAgentApiStatus() : Promise<AgentApiStatus> {
+    return await TAURI_INVOKE("get_agent_api_status");
+},
+/**
+ * 前端agentBridge执行完UI请求后回传结果(与`本地API`的`/api/ui/exec`配套)
+ */
+async agentUiResponse(requestId: number, payload: JsonValue) : Promise<void> {
+    await TAURI_INVOKE("agent_ui_response", { requestId, payload });
 }
 }
 
@@ -438,6 +450,7 @@ async fixComicMetadata(comic: Comic, name: string | null, author: string[] | nul
 
 
 export const events = __makeEvents__<{
+agentUiRequest: AgentUiRequest,
 downloadAllFavoritesEvent: DownloadAllFavoritesEvent,
 downloadEvent: DownloadEvent,
 exportCbzEvent: ExportCbzEvent,
@@ -445,6 +458,7 @@ exportPdfEvent: ExportPdfEvent,
 logEvent: LogEvent,
 updateDownloadedComicsEvent: UpdateDownloadedComicsEvent
 }>({
+agentUiRequest: "agent-ui-request",
 downloadAllFavoritesEvent: "download-all-favorites-event",
 downloadEvent: "download-event",
 exportCbzEvent: "export-cbz-event",
@@ -459,6 +473,30 @@ updateDownloadedComicsEvent: "update-downloaded-comics-event"
 
 /** user-defined types **/
 
+/**
+ * 本地API的状态(设置页的本机API分页显示用)
+ */
+export type AgentApiStatus = { enabled: boolean; running: boolean; 
+/**
+ * 实际监听的端口，未运行时为配置的端口
+ */
+port: number; 
+/**
+ * 令牌(与配置目录`agent_api_token`文件的内容一致)，API请求需带`Authorization: Bearer <token>`
+ */
+token: string }
+/**
+ * `本地API`转发给前端的UI控制请求，前端的agentBridge执行后用`agent_ui_response`命令回传结果
+ */
+export type AgentUiRequest = { requestId: number; 
+/**
+ * 要执行的动作，如`switchTab`/`openDialog`/`getUiState`
+ */
+action: string; 
+/**
+ * 动作的参数，由前端agentBridge解释
+ */
+args: JsonValue }
 export type ApiDomainMode = "Domain1" | "Domain2" | "Domain3" | "Domain4" | "Domain5" | "Custom"
 export type Category = { id: string | null; title: string | null }
 export type CategoryInWeeklyInfo = { id: string; title: string; time: string }
@@ -540,7 +578,15 @@ export type Config = { username: string; password: string; downloadDir: string; 
 /**
  * 导出跳过模式
  */
-exportSkipMode: ExportSkipMode }
+exportSkipMode: ExportSkipMode; 
+/**
+ * 是否启用本地API服务器(只监听127.0.0.1，供自动化工具控制本app)
+ */
+enableLocalApi: boolean; 
+/**
+ * 本地API服务器的端口，被占用时会向后顺延最多10个
+ */
+localApiPort: number }
 export type DownloadAllFavoritesEvent = { event: "GetFavoritesStart" } | { event: "GetComicsProgress"; data: { current: number; total: number } } | { event: "StartCreateDownloadTasks"; data: { comicId: number; comicTitle: string; current: number; total: number } } | { event: "CreatingDownloadTask"; data: { comicId: number; current: number } } | { event: "EndCreateDownloadTasks"; data: { comicId: number } } | { event: "GetComicsEnd" }
 export type DownloadEvent = { event: "Speed"; data: { speed: string } } | { event: "Sleeping"; data: { chapterId: number; remainingSec: number } } | { event: "TaskCreate"; data: { state: DownloadTaskState; comic: Comic; chapterInfo: ChapterInfo; downloadedImgCount: number; totalImgCount: number } } | { event: "TaskDelete"; data: { chapterId: number } } | { event: "TaskUpdate"; data: { chapterId: number; state: DownloadTaskState; downloadedImgCount: number; totalImgCount: number } }
 export type DownloadFormat = "Jpeg" | "Png" | "Webp"

@@ -3,11 +3,14 @@ import { getVersion } from '@tauri-apps/api/app'
 import { ref, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { NA, NDialog, NModal } from 'naive-ui'
+import { registerAgentDialog } from '../agent/dialogRegistry.ts'
 import icon from '../../src-tauri/icons/128x128.png'
 
 const { t } = useI18n()
 
 const showing = defineModel<boolean>('showing', { required: true })
+// 注册给本地API，让自动化工具能读取/开关这个对话框
+registerAgentDialog('about', showing)
 const version = ref('')
 
 onMounted(async () => {

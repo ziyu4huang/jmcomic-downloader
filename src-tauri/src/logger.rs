@@ -31,7 +31,9 @@ struct LogEventWriter {
 impl Write for LogEventWriter {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         let json_raw = String::from_utf8_lossy(buf).to_string();
-        let _ = LogEvent { json_raw }.emit(&self.app);
+        let _ = LogEvent { json_raw: json_raw.clone() }.emit(&self.app);
+        // 推进日志枢纽，供`本地API`查询与订阅(与文件日志、前端看到的内容完全一致)
+        crate::log_hub::publish(&json_raw);
         Ok(buf.len())
     }
 

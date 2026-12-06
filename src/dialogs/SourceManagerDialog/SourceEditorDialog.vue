@@ -22,6 +22,7 @@ import SettingsForm from './components/SettingsForm.vue'
 import { API_DOC } from './apiDoc.ts'
 import { toDisplayJson } from '../../source/validate.ts'
 import { useSourceStore } from '../../source/sourceStore.ts'
+import { registerAgentDialog } from '../../agent/dialogRegistry.ts'
 import type { ExtractorFnName, Source } from '../../source/types.ts'
 
 const { t } = useI18n()
@@ -32,6 +33,8 @@ const props = defineProps<{
 }>()
 
 const showing = defineModel<boolean>('showing', { required: true })
+// 注册给本地API，让自动化工具能读取/开关这个对话框
+registerAgentDialog('sourceEditor', showing)
 
 const sourceStore = useSourceStore()
 

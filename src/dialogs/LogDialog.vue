@@ -1,5 +1,6 @@
 <script setup lang="tsx">
 import { commands, events, JsonValue, LogLevel, LogMetadata } from '../bindings.ts'
+import { registerAgentDialog } from '../agent/dialogRegistry.ts'
 import {
   NButton,
   NCheckbox,
@@ -58,6 +59,8 @@ const store = useStore()
 const notification = useNotification()
 
 const showing = defineModel<boolean>('showing', { required: true })
+// 注册给本地API，让自动化工具能读取/开关这个对话框
+registerAgentDialog('log', showing)
 
 let nextLogRecordId = 1
 

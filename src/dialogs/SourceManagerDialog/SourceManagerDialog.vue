@@ -11,11 +11,14 @@ import IconButton from '../../components/IconButton.vue'
 import SourceEditorDialog from './SourceEditorDialog.vue'
 import { builtinTemplates } from '../../source/templates/index.ts'
 import { useSourceStore } from '../../source/sourceStore.ts'
+import { registerAgentDialog } from '../../agent/dialogRegistry.ts'
 import type { Source } from '../../source/types.ts'
 
 const { t } = useI18n()
 
 const showing = defineModel<boolean>('showing', { required: true })
+// 注册给本地API，让自动化工具能读取/开关这个对话框
+registerAgentDialog('sourceManager', showing)
 
 const sourceStore = useSourceStore()
 

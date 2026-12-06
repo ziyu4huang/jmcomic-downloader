@@ -1,6 +1,6 @@
 use events::{
-    DownloadAllFavoritesEvent, DownloadEvent, ExportCbzEvent, ExportPdfEvent, LogEvent,
-    UpdateDownloadedComicsEvent,
+    AgentUiRequest, DownloadAllFavoritesEvent, DownloadEvent, ExportCbzEvent, ExportPdfEvent,
+    LogEvent, UpdateDownloadedComicsEvent,
 };
 use eyre::WrapErr;
 use parking_lot::RwLock;
@@ -24,6 +24,8 @@ mod events;
 mod export;
 mod extensions;
 mod jm_client;
+mod local_api;
+mod log_hub;
 mod logger;
 mod responses;
 mod source;
@@ -92,6 +94,8 @@ pub fn run() {
             add_source_favorite,
             remove_source_favorite,
             fix_comic_metadata,
+            get_agent_api_status,
+            agent_ui_response,
         ])
         .events(tauri_specta::collect_events![
             DownloadEvent,
@@ -100,6 +104,7 @@ pub fn run() {
             ExportCbzEvent,
             ExportPdfEvent,
             LogEvent,
+            AgentUiRequest,
         ]);
 
     #[cfg(debug_assertions)]
@@ -114,6 +119,13 @@ pub fn run() {
         .expect("Failed to export typescript bindings");
 
     tauri::Builder::default()
+        // 必须最先注册：保证只有一个实例占用本地API端口与下载目录，重复启动时聚焦已有窗口
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(builder.invoke_handler())
@@ -145,7 +157,12 @@ pub fn run() {
             let source_http = SourceHttp::new();
             app.manage(source_http);
 
+            // 本地API：等待前端agentBridge回应的UI请求表 + 运行中服务器的句柄
+            app.manage(std::sync::Arc::new(local_api::PendingUiRequests::new()));
+            app.manage(RwLock::new(None::<local_api::LocalApiHandle>));
+
             logger::init(app.handle())?;
+            local_api::startup(app.handle())?;
 
             Ok(())
         })

@@ -226,6 +226,7 @@ const zhCN = {
       network: '网络相关',
       export: '导出相关',
       general: '通用',
+      api: '本机API',
     },
     openConfigDir: '打开配置目录',
     general: {
@@ -289,6 +290,20 @@ const zhCN = {
       skipNone: '不跳过，每次都重新导出',
       skipExisting: '跳过已存在的文件',
       skipExported: '跳过曾导出过的章节',
+    },
+    api: {
+      enable: '启用本机API（供自动化工具控制本应用）',
+      port: '端口',
+      portHint: '端口被占用时会自动向后顺延最多10个',
+      securityHint:
+        '只监听127.0.0.1，请求需带Bearer令牌；令牌保存在配置目录的agent_api_token文件，实际端口写在agent_api.port文件',
+      status: '状态',
+      running: '运行中（端口 {port}）',
+      stopped: '未运行',
+      token: '令牌',
+      copy: '复制令牌',
+      copied: '已复制到剪贴板',
+      copyFailed: '复制失败',
     },
   },
 

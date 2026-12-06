@@ -228,6 +228,7 @@ const zhTW: typeof zhCN = {
       network: '網路相關',
       export: '匯出相關',
       general: '一般',
+      api: '本機API',
     },
     openConfigDir: '開啟設定檔目錄',
     general: {
@@ -291,6 +292,20 @@ const zhTW: typeof zhCN = {
       skipNone: '不跳過，每次都重新匯出',
       skipExisting: '跳過已存在的檔案',
       skipExported: '跳過曾匯出過的章節',
+    },
+    api: {
+      enable: '啟用本機API（供自動化工具控制本應用）',
+      port: '連接埠',
+      portHint: '連接埠被占用時會自動向後順延最多10個',
+      securityHint:
+        '只監聽127.0.0.1，請求需帶Bearer權杖；權杖保存在設定檔目錄的agent_api_token檔案，實際連接埠寫在agent_api.port檔案',
+      status: '狀態',
+      running: '執行中（連接埠 {port}）',
+      stopped: '未執行',
+      token: '權杖',
+      copy: '複製權杖',
+      copied: '已複製到剪貼簿',
+      copyFailed: '複製失敗',
     },
   },
 

@@ -1,0 +1,142 @@
+# 本机API（Agent API）
+
+本app内置一个**只监听`127.0.0.1`**的HTTP接口，供自动化工具（agent）控制与检查本app——读配置、搜索、建下载任务、看进度、看日志、切换分页/开关对话框等，全部不用点击UI。
+
+- 默认**启用**，默认端口`7357`（被占用时自动向后顺延最多10个）
+- 可在「设置 → 本机API」里关闭或改端口
+- 事件类信息（下载进度等）没有独立的事件流端点：用`GET /api/tasks`轮询完整快照 + `GET /api/logs/stream`实时日志即可覆盖
+
+## 认证与发现
+
+除`GET /api/health`外，**所有请求都要带`Authorization: Bearer <token>`头**。服务器还校验`Host`头（只接受`127.0.0.1`/`localhost`/`[::1]`），且不发CORS头，浏览器网页无法跨域读取本API。
+
+app的数据目录下有两个文件（macOS在`~/Library/Application Support/com.lanyeeee.jmcomic-downloader/`）：
+
+| 文件 | 内容 |
+|---|---|
+| `agent_api_token` | Bearer令牌（32位hex，unix权限0600） |
+| `agent_api.port` | 实际监听的端口（服务器停用时删除） |
+
+`GET /api/health`（免令牌）返回`{name, version, pid, apiVersion, port, tokenFile}`，可用来发现app并确认端口。
+
+## 错误形状
+
+错误一律是HTTP状态码（400/401/403/404/500/504）+ `{"errTitle": "...", "message": "..."}`，与Tauri命令的`CommandError`一致。成功一律200，响应体为JSON。
+
+## 端点一览
+
+### 配置
+
+```bash
+curl -s http://127.0.0.1:7357/api/health
+TOKEN=$(cat "$HOME/Library/Application Support/com.lanyeeee.jmcomic-downloader/agent_api_token")
+AUTH="Authorization: Bearer $TOKEN"
+
+curl -s -H "$AUTH" http://127.0.0.1:7357/api/config
+curl -s -X PUT -H "$AUTH" -H 'Content-Type: application/json' \
+  -d "$(curl -s -H "$AUTH" http://127.0.0.1:7357/api/config | jq '.enableLocalApi = false')" \
+  http://127.0.0.1:7357/api/config
+```
+
+`PUT /api/config`整体替换配置，与前端保存路径完全一致（改代理会重载客户端、改文件日志会重载logger、改`enableLocalApi`/`localApiPort`会重启API服务器）。
+
+### 搜索与漫画（内置JM）
+
+```bash
+curl -s -H "$AUTH" -H 'Content-Type: application/json' \
+  -d '{"keyword":"测试","page":1,"sort":"Latest","mode":"Keyword"}' \
+  http://127.0.0.1:7357/api/search        # sort: Latest|View|Picture|Like; mode: Keyword|Author
+curl -s -H "$AUTH" http://127.0.0.1:7357/api/comics/310489
+curl -s -H "$AUTH" http://127.0.0.1:7357/api/downloaded-comics   # 本地库存全部漫画
+```
+
+### 下载任务
+
+```bash
+# 建任务：comic传完整的Comic对象(从/api/comics或/api/downloaded-comics原样取回)
+curl -s -H "$AUTH" -H 'Content-Type: application/json' \
+  -d "{\"comic\":$(curl -s -H "$AUTH" http://127.0.0.1:7357/api/comics/310489),\"chapterIds\":[310489]}" \
+  http://127.0.0.1:7357/api/tasks
+
+curl -s -H "$AUTH" http://127.0.0.1:7357/api/tasks      # 全部任务快照(含速度与每章进度)
+curl -s -X POST -H "$AUTH" http://127.0.0.1:7357/api/tasks/310489/pause
+curl -s -X POST -H "$AUTH" http://127.0.0.1:7357/api/tasks/310489/resume
+curl -s -X DELETE -H "$AUTH" http://127.0.0.1:7357/api/tasks/310489
+```
+
+`GET /api/tasks`返回`{speedBytesPerSec, tasks:[{chapterId, comicId, comicTitle, chapterTitle, state, downloadedImgCount, totalImgCount}]}`，`state`为`Pending|Downloading|Paused|Completed|Failed`。
+
+### 修正元数据
+
+```bash
+# comic同上原样传回；字段省略即保持不变；cover传SourceImage可替换封面
+curl -s -X POST -H "$AUTH" -H 'Content-Type: application/json' \
+  -d '{"comic":{...},"name":"新标题","author":["作者"],"tags":["标签"],"description":"简介"}' \
+  http://127.0.0.1:7357/api/comic/fix-metadata
+```
+
+### 漫画源（自定义extractor）
+
+```bash
+curl -s -H "$AUTH" http://127.0.0.1:7357/api/sources                  # 列表
+curl -s -X POST -H "$AUTH" -H 'Content-Type: application/json' \
+  -d @source.json http://127.0.0.1:7357/api/sources                   # 新建(id留空)/修改
+curl -s -X DELETE -H "$AUTH" http://127.0.0.1:7357/api/sources/<id>
+curl -s -H "$AUTH" http://127.0.0.1:7357/api/sources/<id>/state       # extractor的持久化state
+curl -s -X PUT -H "$AUTH" -H 'Content-Type: application/json' \
+  -d '{"key":"value"}' http://127.0.0.1:7357/api/sources/<id>/state
+```
+
+注意：extractor脚本运行在前端的Web Worker里，**本API不能代替它执行search/comic/pages**；来源站解析请走UI，或用`ui/exec`的`getSourceSnapshot`读取当前搜索结果摘要。
+
+### 日志
+
+日志与文件日志（`日志/`目录）完全同源，每条带自增`seq`。
+
+```bash
+curl -s -H "$AUTH" 'http://127.0.0.1:7357/api/logs?afterSeq=0&limit=100'      # {entries, latestSeq}
+curl -s -H "$AUTH" 'http://127.0.0.1:7357/api/logs?level=error'               # 只看ERROR
+curl -s -H "$AUTH" 'http://127.0.0.1:7357/api/logs?q=下载任务'                # 子串过滤
+# 增量拉取：记住上次的latestSeq，下次带afterSeq=<上次值>
+# 实时流(SSE)：
+curl -N -H "$AUTH" http://127.0.0.1:7357/api/logs/stream
+```
+
+SSE每条`data`是一行JSON日志；消费太慢时会收到一条`event: lagged`（data为丢弃条数），之后继续。
+
+### UI控制（agentBridge）
+
+后端把请求转发给前端执行，10秒无回应返回504。这些动作让「切分页/开关对话框/断言UI状态」变成确定性API调用：
+
+```bash
+curl -s -H "$AUTH" http://127.0.0.1:7357/api/ui/state     # 等价于ui/exec执行getUiState
+curl -s -X POST -H "$AUTH" -H 'Content-Type: application/json' \
+  -d '{"action":"switchTab","args":{"name":"source"}}' http://127.0.0.1:7357/api/ui/exec
+```
+
+| action | args | 返回 |
+|---|---|---|
+| `getUiState` | 无 | `{currentTabName, progressesPaneTabName, openDialogs, pickedComic}` |
+| `switchTab` | `{name}` | name ∈ search/favorite/weekly/downloaded/source/chapter |
+| `setProgressesPaneTab` | `{name}` | name ∈ uncompleted/completed/export |
+| `openDialog` / `closeDialog` | `{name}` | name ∈ log/about/login/settings/sourceManager/sourceEditor/comicMetaFix；对话框未挂载时报错 |
+| `getSourceSnapshot` | 无 | 漫画源分页快照：`{sources, currentSourceId, comics(前50), searching}` |
+
+成功返回`{"ok":true,"data":{...}}`；前端执行失败返回HTTP 400 + `{"ok":false,"message":"..."}`。
+
+## 典型的自动化流程
+
+```bash
+BASE=http://127.0.0.1:7357
+AUTH="Authorization: Bearer $(cat "$HOME/Library/Application Support/com.lanyeeee.jmcomic-downloader/agent_api_token")"
+H=(-H "$AUTH")
+
+curl -s $BASE/api/health                                     # 1. 发现实例与版本
+SEQ=$(curl -s "${H[@]}" "$BASE/api/logs?limit=1" | jq .latestSeq)
+curl -s "${H[@]}" "$BASE/api/ui/state"                       # 2. 确认UI当前状态
+curl -s -X POST "${H[@]}" -H 'Content-Type: application/json' \
+  -d '{"action":"switchTab","args":{"name":"downloaded"}}' $BASE/api/ui/exec
+curl -s "${H[@]}" "$BASE/api/downloaded-comics" | jq '.[0]'  # 3. 断言库存数据
+curl -s "${H[@]}" "$BASE/api/tasks"                          # 4. 轮询任务进度
+curl -s "${H[@]}" "$BASE/api/logs?afterSeq=$SEQ"             # 5. 增量读日志验证行为
+```

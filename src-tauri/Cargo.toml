@@ -23,6 +23,12 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1" }
 yaserde = { version = "0.12.0", features = ["yaserde_derive"] }
 
+# 本地API服务器(只监听127.0.0.1，供自动化工具控制本app)
+axum = { version = "0.8" }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+tauri-plugin-single-instance = "2"
+
 specta = { version = "2.0.0-rc", features = ["serde_json"] }
 tauri-specta = { version = "2.0.0-rc", features = ["derive", "typescript"] }
 specta-typescript = { version = "0.0.7" }

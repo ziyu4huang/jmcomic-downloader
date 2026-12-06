@@ -3,7 +3,7 @@ use tauri::{Manager, State};
 
 use crate::{
     config::Config, downloader::download_manager::DownloadManager, export::ComicExportLock,
-    jm_client::JmClient,
+    jm_client::JmClient, local_api::PendingUiRequests,
 };
 
 pub trait EyreReportToMessage {
@@ -73,6 +73,7 @@ pub trait AppHandleExt {
     fn get_jm_client(&self) -> State<'_, JmClient>;
     fn get_download_manager(&self) -> State<'_, DownloadManager>;
     fn get_export_lock(&self) -> State<'_, ComicExportLock>;
+    fn get_pending_ui(&self) -> State<'_, std::sync::Arc<PendingUiRequests>>;
 }
 
 impl AppHandleExt for tauri::AppHandle {
@@ -87,5 +88,8 @@ impl AppHandleExt for tauri::AppHandle {
     }
     fn get_export_lock(&self) -> State<'_, ComicExportLock> {
         self.state::<ComicExportLock>()
+    }
+    fn get_pending_ui(&self) -> State<'_, std::sync::Arc<PendingUiRequests>> {
+        self.state::<std::sync::Arc<PendingUiRequests>>()
     }
 }

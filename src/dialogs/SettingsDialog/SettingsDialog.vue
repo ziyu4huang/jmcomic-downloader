@@ -11,12 +11,16 @@ import { NButton, NDialog, NForm, NFormItem, NSelect, NTabs, NTabPane, NModal } 
 import DownloadSettings from './components/DownloadSettings.vue'
 import NetworkSettings from './components/NetworkSettings.vue'
 import ExportSettings from './components/ExportSettings.vue'
+import ApiSettings from './components/ApiSettings.vue'
+import { registerAgentDialog } from '../../agent/dialogRegistry.ts'
 
 const { t } = useI18n()
 
 const store = useStore()
 
 const showing = defineModel<boolean>('showing', { required: true })
+// 注册给本地API，让自动化工具能读取/开关这个对话框
+registerAgentDialog('settings', showing)
 
 const currentTabName = ref<string>('download_settings')
 
@@ -64,6 +68,9 @@ async function showConfigInFileManager() {
           </n-tab-pane>
           <n-tab-pane name="export_settings" :tab="t('settings.tab.export')">
             <ExportSettings />
+          </n-tab-pane>
+          <n-tab-pane name="api_settings" :tab="t('settings.tab.api')">
+            <ApiSettings />
           </n-tab-pane>
         </n-tabs>
 

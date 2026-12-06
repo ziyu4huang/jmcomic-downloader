@@ -63,6 +63,13 @@ pub fn save_config(app: AppHandle, config: Config) -> CommandResult<()> {
 
     let enable_file_logger = config.enable_file_logger;
     let file_logger_changed = config_state.read().enable_file_logger != enable_file_logger;
+    // 本地API的开关或端口变了，保存后在后台任务里重启服务器
+    let new_api_enabled = config.enable_local_api;
+    let new_api_port = config.local_api_port;
+    let (old_api_enabled, old_api_port) = {
+        let config_state = config_state.read();
+        (config_state.enable_local_api, config_state.local_api_port)
+    };
 
     {
         let mut config_state = config_state.write();
@@ -85,6 +92,11 @@ pub fn save_config(app: AppHandle, config: Config) -> CommandResult<()> {
             logger::disable_file_logger()
                 .map_err(|err| CommandError::from("禁用文件日志失败", err))?;
         }
+    }
+
+    if old_api_enabled != new_api_enabled || old_api_port != new_api_port {
+        // 在后台任务里重启，若本次保存来自本地API请求自身，也不至于等在自身停机上
+        crate::local_api::apply_config(&app);
     }
 
     Ok(())
@@ -1056,4 +1068,22 @@ async fn fix_comic_metadata_inner(
     metadata.save_comic_metadata()?;
 
     Ok(metadata)
+}
+
+/// 本地API的状态(设置页的本机API分页显示用)
+#[allow(clippy::needless_pass_by_value)]
+#[tauri::command(async)]
+#[specta::specta]
+#[instrument(level = "error", skip_all)]
+pub fn get_agent_api_status(app: AppHandle) -> crate::local_api::AgentApiStatus {
+    crate::local_api::status(&app)
+}
+
+/// 前端agentBridge执行完UI请求后回传结果(与`本地API`的`/api/ui/exec`配套)
+#[allow(clippy::needless_pass_by_value)]
+#[tauri::command(async)]
+#[specta::specta]
+#[instrument(level = "error", skip_all, fields(request_id = request_id))]
+pub fn agent_ui_response(app: AppHandle, request_id: i64, payload: serde_json::Value) {
+    app.get_pending_ui().resolve(request_id, payload);
 }
