@@ -8,11 +8,17 @@ use std::{
     time::Duration,
 };
 
+/// 章节自动重试的退避: 第1次2秒，之后翻倍，上限60秒
+fn chapter_retry_backoff(attempt: u32) -> Duration {
+    let exponent = attempt.saturating_sub(1).min(5);
+    Duration::from_secs(2_u64.saturating_pow(exponent).min(60))
+}
+
 use eyre::{eyre, OptionExt, WrapErr};
 use tauri::AppHandle;
 use tauri_specta::Event;
 use tokio::{
-    sync::{watch, SemaphorePermit},
+    sync::{watch, OwnedSemaphorePermit, SemaphorePermit},
     task::JoinSet,
     time::sleep,
 };
@@ -25,6 +31,7 @@ use crate::{
     },
     events::DownloadEvent,
     extensions::{AppHandleExt, EyreReportToMessage},
+    guard,
     jm_client::IMAGE_DOMAIN,
     source::{
         download::{self as source_download, ResolvedChapter},
@@ -41,6 +48,10 @@ pub struct DownloadTask {
     pub delete_sender: watch::Sender<()>,
     pub downloaded_img_count: Arc<AtomicU32>,
     pub total_img_count: Arc<AtomicU32>,
+    /// 自动重试的已尝试次数(只有真正发过请求且失败的尝试才计数)
+    pub attempt: AtomicU32,
+    /// 重试的退避截止时刻(主循环等到这个时刻才重新排队)，`None`表示不在退避中
+    pub retry_at: parking_lot::Mutex<Option<tokio::time::Instant>>,
     /// 自定义漫画源解析完毕的下载信息，内置JM来源的任务为`None`
     pub resolved: Option<Arc<ResolvedChapter>>,
 }
@@ -97,6 +108,8 @@ impl DownloadTask {
             delete_sender,
             downloaded_img_count: Arc::new(AtomicU32::new(0)),
             total_img_count: Arc::new(AtomicU32::new(0)),
+            attempt: AtomicU32::new(0),
+            retry_at: parking_lot::Mutex::new(None),
             resolved: resolved.map(Arc::new),
         });
 
@@ -125,6 +138,7 @@ impl DownloadTask {
         let mut delete_receiver = self.delete_sender.subscribe();
 
         let mut permit = None;
+        let mut source_permit = None;
         let mut download_task_option = None;
 
         loop {
@@ -144,25 +158,47 @@ impl DownloadTask {
                     if let Some(permit) = permit.take() {
                         drop(permit);
                     }
+                    drop(source_permit.take());
                 }
 
-                () = self.acquire_chapter_permit(&mut permit), if state_is_pending => {}
+                () = async {
+                    // 退避中的重试: 等到重试时刻再重新排队拿permit
+                    self.wait_retry_backoff().await;
+                    self.acquire_chapter_permit(&mut permit, &mut source_permit).await;
+                }, if state_is_pending => {}
 
                 _ = state_receiver.changed() => {
-                    self.handle_state_change(&mut permit, &mut state_receiver).await;
+                    self.handle_state_change(&mut permit, &mut source_permit, &mut state_receiver).await;
                 }
 
                 _ = delete_receiver.changed() => {
-                    self.handle_delete_receiver_change(&mut permit).await;
+                    self.handle_delete_receiver_change(&mut permit, &mut source_permit).await;
                     return;
                 }
             }
         }
     }
 
+    /// 重试退避: 等到重试时刻(没有则立即返回)
+    async fn wait_retry_backoff(&self) {
+        let until = { *self.retry_at.lock() };
+        if let Some(until) = until {
+            let now = tokio::time::Instant::now();
+            if until > now {
+                tokio::time::sleep_until(until).await;
+            }
+            *self.retry_at.lock() = None;
+            self.emit_download_task_update_event();
+        }
+    }
+
     #[instrument(level = "error", skip_all)]
     async fn download_chapter(self: &Arc<Self>) {
         let chapter_id = self.chapter_info.chapter_id;
+
+        // 重试时图片计数要归零重来
+        self.downloaded_img_count.store(0, Ordering::Relaxed);
+        self.total_img_count.store(0, Ordering::Relaxed);
 
         if let Err(err) = self.comic.save_comic_metadata() {
             let err_title = "保存元数据失败";
@@ -216,10 +252,31 @@ impl DownloadTask {
         let downloaded_img_count = self.downloaded_img_count.load(Ordering::Relaxed);
         let total_img_count = self.total_img_count.load(Ordering::Relaxed);
         if downloaded_img_count != total_img_count {
+            // 图片级失败累积成章节不完整: 退避后自动重试(状态回Pending，主循环等退避结束后重新排队)
+            let attempt = self.attempt.fetch_add(1, Ordering::Relaxed) + 1;
+            let max_retries = self.app.get_config().read().chapter_max_retries.max(1);
+            if attempt <= max_retries {
+                let backoff = chapter_retry_backoff(attempt);
+                *self.retry_at.lock() = Some(tokio::time::Instant::now() + backoff);
+                tracing::warn!(
+                    err_title = "章节下载不完整，稍后自动重试",
+                    message = format!(
+                        "`{}`的图片数量不符(已下载{downloaded_img_count}/共{total_img_count}张)，第{attempt}次尝试失败，约{}秒后重试(还可重试{}次)",
+                        self.chapter_info.chapter_title,
+                        backoff.as_secs(),
+                        max_retries - attempt,
+                    ),
+                );
+                self.set_state(DownloadTaskState::Pending);
+                self.emit_download_task_update_event();
+                return;
+            }
             let err_title = "下载不完整";
-            let message =
-                eyre!("总共有`{total_img_count}`张图片，但只下载了`{downloaded_img_count}`张")
-                    .to_message();
+            let message = eyre!(
+                "总共有`{total_img_count}`张图片，但只下载了`{downloaded_img_count}`张(已重试{}次仍未恢复)",
+                max_retries
+            )
+            .to_message();
             tracing::error!(err_title, message);
 
             self.set_state(DownloadTaskState::Failed);
@@ -265,18 +322,29 @@ impl DownloadTask {
 
         let cover_path = self.comic.get_cover_path().wrap_err("获取封面路径失败")?;
 
+        // 封面已存在时不重复下载(之前JM每章都会重新下载一次封面)
+        if cover_path.exists() {
+            return Ok(());
+        }
+
         let comic_id = self.comic.id;
         let url = format!("https://cdn-msp3.18comic.vip/media/albums/{comic_id}.jpg");
 
-        let (img_data, _format) = self
-            .app
-            .get_jm_client()
-            .get_img_data_and_format(&url)
-            .await
-            .wrap_err(format!("下载图片`{url}`失败"))?;
+        // 封面下载失败不影响章节本身(与自定义源的行为一致)，只记警告
+        let img_data = match self.app.get_jm_client().get_img_data_and_format(&url).await {
+            Ok((img_data, _format)) => img_data,
+            Err(err) => {
+                tracing::warn!(err_title = "下载封面失败(不影响章节下载)", message = err.to_string());
+                return Ok(());
+            }
+        };
 
-        std::fs::write(&cover_path, img_data)
-            .wrap_err(format!("保存图片`{}`失败", cover_path.display()))?;
+        if let Err(err) = std::fs::write(&cover_path, &img_data) {
+            tracing::warn!(
+                err_title = "保存封面失败(不影响章节下载)",
+                message = format!("`{}`: {err}", cover_path.display())
+            );
+        }
 
         Ok(())
     }
@@ -303,8 +371,10 @@ impl DownloadTask {
 
         let result = async {
             let headers = resolved.merge_headers(&cover.headers);
-            let (img_data, _format) = source_download::fetch_img(&self.app, &cover.url, &headers)
+            let source_key = guard::source_key(&self.comic);
+            let (img_data, _format) = source_download::fetch_img(&self.app, &source_key, &cover.url, &headers)
                 .await
+                .map_err(|err| eyre!(err.to_string()))
                 .wrap_err(format!("下载封面`{}`失败", cover.url))?;
             std::fs::write(&cover_path, img_data)
                 .wrap_err(format!("保存图片`{}`失败", cover_path.display()))
@@ -467,10 +537,36 @@ impl DownloadTask {
     }
 
     #[instrument(level = "error", skip_all)]
-    async fn acquire_chapter_permit<'a>(&'a self, permit: &mut Option<SemaphorePermit<'a>>) {
+    async fn acquire_chapter_permit<'a>(
+        &'a self,
+        permit: &mut Option<SemaphorePermit<'a>>,
+        source_permit: &mut Option<OwnedSemaphorePermit>,
+    ) {
         tracing::debug!("章节开始排队");
 
         self.emit_download_task_update_event();
+
+        // 先取同源permit再取全局permit: 同源排队的任务不占全局名额，其他来源才能用满全局并发
+        if source_permit.is_none() {
+            let source_key = guard::source_key(&self.comic);
+            let source_sem = self
+                .app
+                .get_download_manager()
+                .inner()
+                .source_chapter_sem(&source_key);
+            *source_permit = match source_sem.acquire_owned().await.map_err(eyre::Report::from) {
+                Ok(permit) => Some(permit),
+                Err(err) => {
+                    let err_title = "获取同源下载的permit失败";
+                    let message = err.to_message();
+                    tracing::error!(err_title, message);
+
+                    self.set_state(DownloadTaskState::Failed);
+                    self.emit_download_task_update_event();
+                    return;
+                }
+            };
+        }
 
         *permit = match permit.take() {
             Some(permit) => Some(permit),
@@ -516,6 +612,7 @@ impl DownloadTask {
     async fn handle_state_change<'a>(
         &'a self,
         permit: &mut Option<SemaphorePermit<'a>>,
+        source_permit: &mut Option<OwnedSemaphorePermit>,
         state_receiver: &mut watch::Receiver<DownloadTaskState>,
     ) {
         self.emit_download_task_update_event();
@@ -527,21 +624,27 @@ impl DownloadTask {
             if let Some(permit) = permit.take() {
                 drop(permit);
             }
+            drop(source_permit.take());
         } else if state == DownloadTaskState::Failed {
             sleep(Duration::from_millis(100)).await;
             if let Some(permit) = permit.take() {
                 drop(permit);
             }
+            drop(source_permit.take());
         }
     }
 
     #[instrument(level = "error", skip_all)]
-    async fn handle_delete_receiver_change<'a>(&'a self, permit: &mut Option<SemaphorePermit<'a>>) {
+    async fn handle_delete_receiver_change<'a>(
+        &'a self,
+        permit: &mut Option<SemaphorePermit<'a>>,
+        source_permit: &mut Option<OwnedSemaphorePermit>,
+    ) {
         let chapter_id = self.chapter_info.chapter_id;
 
         let _ = DownloadEvent::TaskDelete { chapter_id }.emit(&self.app);
 
-        if permit.is_some() {
+        if permit.is_some() || source_permit.is_some() {
             sleep(Duration::from_millis(100)).await;
         }
 

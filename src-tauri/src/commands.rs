@@ -61,6 +61,16 @@ pub fn save_config(app: AppHandle, config: Config) -> CommandResult<()> {
             || config_state.proxy_port != config.proxy_port
     };
 
+    // 用户手动改了JM线路配置时，清除自动换线的运行期覆盖
+    let line_changed = {
+        let config_state = config_state.read();
+        config_state.api_domain_mode != config.api_domain_mode
+            || config_state.custom_api_domain != config.custom_api_domain
+    };
+    if line_changed {
+        app.get_jm_client().clear_line_override();
+    }
+
     let enable_file_logger = config.enable_file_logger;
     let file_logger_changed = config_state.read().enable_file_logger != enable_file_logger;
     // 本地API的开关或端口变了，保存后在后台任务里重启服务器
@@ -388,6 +398,16 @@ pub async fn download_all_favorites(app: AppHandle) -> CommandResult<()> {
 
     let interval_sec = config.read().download_all_favorites_interval_sec;
     for (i, favorite_comic) in favorite_comics.into_iter().enumerate() {
+        // JM正在冷却保护时先等它恢复(最多2分钟)，还没恢复就中止本次批量操作
+        let source_guard = app.get_source_guard().inner().clone();
+        source_guard.refresh_config(&config.read());
+        if !source_guard
+            .wait_ready(crate::guard::JM_SOURCE_KEY, Duration::from_secs(2 * 60))
+            .await
+        {
+            let err = eyre!("JM线路连续出错，正在冷却保护，本次下载收藏夹操作已中止，请稍后重试");
+            return Err(CommandError::from("下载收藏夹中止", err));
+        }
         let comic_title = &favorite_comic.name;
         let comic_id = match favorite_comic
             .id
@@ -478,6 +498,16 @@ pub async fn update_downloaded_comics(app: AppHandle) -> CommandResult<()> {
     let _ = UpdateDownloadedComicsEvent::GetComicStart { total }.emit(&app);
 
     for (i, downloaded_comic) in downloaded_comics.into_iter().enumerate() {
+        // JM正在冷却保护时先等它恢复(最多2分钟)，还没恢复就中止本次批量更新
+        let source_guard = app.get_source_guard().inner().clone();
+        source_guard.refresh_config(&config.read());
+        if !source_guard
+            .wait_ready(crate::guard::JM_SOURCE_KEY, Duration::from_secs(2 * 60))
+            .await
+        {
+            let err = eyre!("JM线路连续出错，正在冷却保护，本次更新库存操作已中止，请稍后重试");
+            return Err(CommandError::from("更新库存中止", err));
+        }
         let comic_title = &downloaded_comic.name;
         let comic_id = downloaded_comic.id;
         let current = (i + 1) as i64;
@@ -932,6 +962,60 @@ pub fn cleanup_chapter_temp_dirs(app: AppHandle, mut comic: Comic) -> CommandRes
     Ok(cleaned)
 }
 
+/// 删除本地库存里的整本漫画: 先移除它的下载任务，再删除它的下载目录与导出目录
+/// 待删路径由扫描下载目录推导，不信任外部传入的路径
+#[tauri::command(async)]
+#[specta::specta]
+#[instrument(level = "error", skip_all, fields(comic_id = comic_id))]
+pub fn delete_downloaded_comic(app: AppHandle, comic_id: i64) -> CommandResult<()> {
+    let (download_dir, export_dir) = {
+        let config = app.get_config();
+        let config = config.read();
+        (config.download_dir.clone(), config.export_dir.clone())
+    };
+    // 在下载目录里定位该漫画的所有版本目录与章节ID
+    let located = match crate::comic_delete::locate_comic_by_id(&download_dir, comic_id) {
+        Ok(located) => located,
+        Err(err) => return Err(CommandError::from("定位待删除漫画失败", err)),
+    };
+    if located.comic_dirs.is_empty() {
+        let err = eyre!("本地库存中找不到ID为`{comic_id}`的漫画");
+        return Err(CommandError::from("删除漫画失败", err));
+    }
+    // 先移除该漫画的下载任务(没有任务的章节忽略)，避免删除过程中任务还在写文件
+    let download_manager = app.get_download_manager();
+    for chapter_id in &located.chapter_ids {
+        let _ = download_manager.delete_download_task(*chapter_id);
+    }
+    let removed = match crate::comic_delete::remove_comic_artifacts(&download_dir, &export_dir, &located.comic_dirs) {
+        Ok(removed) => removed,
+        Err(err) => return Err(CommandError::from("删除漫画失败", err)),
+    };
+    tracing::info!(comic_id, comic_dirs = removed, "已删除本地库存的漫画(含导出目录)");
+    Ok(())
+}
+
+/// 批量恢复失败的下载任务(重置尝试次数并转回Pending)，返回恢复的任务数
+#[tauri::command(async)]
+#[specta::specta]
+#[instrument(level = "error", skip_all)]
+pub fn retry_failed_download_tasks(app: AppHandle) -> CommandResult<usize> {
+    let download_manager = app.get_download_manager();
+    let resumed = download_manager.retry_failed_download_tasks();
+    tracing::info!("批量恢复了{resumed}个失败的下载任务");
+    Ok(resumed)
+}
+
+/// 全部来源的下载健康快照(熔断状态/冷却时刻/降速档/最近错误)
+#[tauri::command(async)]
+#[specta::specta]
+#[instrument(level = "error", skip_all)]
+pub fn get_download_health(app: AppHandle) -> Vec<crate::guard::health::SourceHealthSnapshot> {
+    let source_guard = app.get_source_guard().inner().clone();
+    source_guard.refresh_config(&app.get_config().read());
+    source_guard.snapshot()
+}
+
 /// 批量获取JM章节的应有图片数(只统计下载管线会下载的webp和gif图片)
 /// 单个章节获取失败时跳过(结果里没有该章节)，由前端决定如何处理
 #[allow(clippy::needless_pass_by_value)]
@@ -1062,7 +1146,8 @@ async fn fix_comic_metadata_inner(
 
     // 换封面: 由后端代为下载(来源站点多有防盗链)，写入cover.jpg并更新元数据里记录的封面地址
     if let Some(cover) = cover.as_ref() {
-        let (img_data, _format) = crate::source::download::fetch_img(app, &cover.url, &cover.headers).await?;
+        let source_key = metadata.source.as_ref().map(|source| source.source_id.clone()).unwrap_or_else(|| crate::guard::JM_SOURCE_KEY.to_string());
+        let (img_data, _format) = crate::source::download::fetch_img(app, &source_key, &cover.url, &cover.headers).await?;
         let cover_path = comic_download_dir.join("cover.jpg");
         std::fs::write(&cover_path, &img_data)
             .wrap_err(format!("写入封面`{}`失败", cover_path.display()))?;

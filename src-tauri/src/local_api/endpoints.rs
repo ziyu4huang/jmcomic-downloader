@@ -172,6 +172,30 @@ pub async fn cleanup_temp_dirs(State(ctx): State<ApiContext>, Json(body): Json<C
     to_response(commands::cleanup_chapter_temp_dirs(ctx.app.clone(), body.comic))
 }
 
+/// 删除本地库存的整本漫画(下载目录+导出目录+其下载任务)；找不到该ID时返回错误
+pub async fn delete_downloaded_comic(State(ctx): State<ApiContext>, Path(comic_id): Path<i64>) -> Response {
+    to_response(commands::delete_downloaded_comic(ctx.app.clone(), comic_id))
+}
+
+/// 全部来源的下载健康快照(熔断状态/冷却时刻/降速档/最近错误)
+pub async fn download_health(State(ctx): State<ApiContext>) -> Response {
+    let guard = ctx.app.get_source_guard().inner().clone();
+    Json(guard.snapshot()).into_response()
+}
+
+/// 手动恢复指定来源的健康状态(清除冷却/降速/自动换线的覆盖)，返回恢复后的快照
+pub async fn reset_source_health(State(ctx): State<ApiContext>, Path(key): Path<String>) -> Response {
+    let guard = ctx.app.get_source_guard().inner().clone();
+    guard.reset(&key);
+    ctx.app.get_jm_client().clear_line_override();
+    Json(guard.snapshot()).into_response()
+}
+
+/// 批量恢复失败的下载任务，返回恢复的任务数
+pub async fn retry_failed_tasks(State(ctx): State<ApiContext>) -> Response {
+    to_response(commands::retry_failed_download_tasks(ctx.app.clone()))
+}
+
 pub async fn list_sources(State(ctx): State<ApiContext>) -> Response {
     to_response(crate::source::commands::list_sources(ctx.app.clone()))
 }

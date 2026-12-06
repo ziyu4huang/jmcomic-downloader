@@ -14,6 +14,10 @@ export const useStore = defineStore('store', () => {
   const progressesPaneTabName = ref<ProgressesPaneTabName>('uncompleted')
   const getWeeklyResult = ref<GetWeeklyResult>()
   const downloadedComics = ref<Comic[]>([])
+  // 待删除的漫画(点卡片上的删除按钮后暂存，删除确认框用)
+  const comicPendingDelete = ref<Comic>()
+  // 删除确认框的开关(store里放一份，卡片/自动化工具都能开它)
+  const comicDeleteConfirmShowing = ref<boolean>(false)
 
   return {
     config,
@@ -26,5 +30,7 @@ export const useStore = defineStore('store', () => {
     progressesPaneTabName,
     getWeeklyResult,
     downloadedComics,
+    comicPendingDelete,
+    comicDeleteConfirmShowing,
   }
 })

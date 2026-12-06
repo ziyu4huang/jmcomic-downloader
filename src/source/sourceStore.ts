@@ -7,6 +7,7 @@ import { computed, ref } from 'vue'
 import { commands } from '../bindings.ts'
 import type { ChapterInfo, Comic, JsonValue, SourceFavoriteItem, SourceImage } from '../bindings.ts'
 import { extractorHost } from './extractorHost.ts'
+import { runResolveQueue } from './resolveQueue.ts'
 import { builtinTemplates } from './templates/index.ts'
 import { builtinId, mergeSources } from './builtinSources.ts'
 import type { InvokeFailure, InvokeInput, InvokeOutcome } from './extractorHost.ts'
@@ -635,14 +636,23 @@ export const useSourceStore = defineStore('sourceStore', () => {
     }
 
     const queue = comic.chapterInfos.filter((chapter) => chapterIds.includes(chapter.chapterId))
-    const concurrency = Math.max(1, store.config?.chapterConcurrency ?? 1)
-    let next = 0
-    const workers = Array.from({ length: Math.min(concurrency, queue.length) }, async () => {
-      while (next < queue.length) {
-        await downloadChapter(comic, origin, queue[next++], fail)
-      }
-    })
-    await Promise.all(workers)
+    // 解析请求也要守同源并发上限，避免站点把我们当机器人；连续失败就停(站点可能故障或被限流)
+    const concurrency = Math.max(1, store.config?.sourceChapterConcurrency ?? 1)
+    let chapterFailed = false
+    await runResolveQueue(
+      queue,
+      concurrency,
+      async (chapter) => {
+        chapterFailed = false
+        await downloadChapter(comic, origin, chapter, () => {
+          chapterFailed = true
+        })
+        return !chapterFailed
+      },
+      () => {
+        fail(t('sourceStore.resolveStoppedEarly'))
+      },
+    )
   }
 
   /** 解析一个章节的图片数量(`检查`功能用来核对图片数)，失败时返回`undefined` */

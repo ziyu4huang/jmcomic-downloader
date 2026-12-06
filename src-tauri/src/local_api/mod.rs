@@ -259,12 +259,28 @@ fn build_router(ctx: ApiContext) -> Router {
             axum::routing::get(endpoints::downloaded_comics),
         )
         .route(
+            "/api/downloaded-comics/{comic_id}",
+            axum::routing::delete(endpoints::delete_downloaded_comic),
+        )
+        .route(
+            "/api/download-health",
+            axum::routing::get(endpoints::download_health),
+        )
+        .route(
+            "/api/download-health/{source_key}/reset",
+            axum::routing::post(endpoints::reset_source_health),
+        )
+        .route(
             "/api/tasks",
             axum::routing::get(endpoints::list_tasks).post(endpoints::create_tasks),
         )
         .route(
             "/api/tasks/{chapter_id}",
             axum::routing::delete(endpoints::delete_task),
+        )
+        .route(
+            "/api/tasks/retry-failed",
+            axum::routing::post(endpoints::retry_failed_tasks),
         )
         .route(
             "/api/tasks/{chapter_id}/pause",

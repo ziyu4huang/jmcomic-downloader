@@ -10,7 +10,8 @@ use tracing::instrument;
 
 use crate::{
     extensions::AppHandleExt,
-    jm_client::create_api_client,
+    guard::{GateError, Lane},
+    jm_client::{create_api_client, create_source_img_client},
     source::types::{
         SourceHttpBody, SourceHttpRequest, SourceHttpResponse, SourceHttpResponseType,
     },
@@ -68,7 +69,12 @@ impl SourceHttp {
         }
 
         let jar = Arc::new(Jar::default());
-        let client = Arc::new(create_api_client(app, &jar));
+        // 图片下载的共用client不做透明重试(重试交给上层带退避与guard统计)
+        let client = if source_id == IMAGES_CLIENT_KEY {
+            Arc::new(create_source_img_client(app, &jar))
+        } else {
+            Arc::new(create_api_client(app, &jar))
+        };
         self.clients
             .lock()
             .insert(source_id.to_string(), (proxy_signature, client.clone()));
@@ -93,6 +99,18 @@ pub async fn request(
     if request.url == SELF_TEST_URL {
         return Ok(self_test_response(request.response_type));
     }
+
+    // 页面解析请求也过guard: 每源节拍限速+熔断，与下载共用同一份健康状态
+    let source_guard = app.get_source_guard().inner().clone();
+    source_guard.refresh_config(&app.get_config().read());
+    let request_token = match source_guard.clone().acquire(source_id, Lane::Page).await {
+        Ok(request_token) => request_token,
+        Err(GateError::CoolingDown { retry_at }) => {
+            let message = GateError::CoolingDown { retry_at }.user_message();
+            tracing::warn!(err_title = "漫画源正在冷却", message, source_id);
+            return Err(eyre!(message));
+        }
+    };
 
     let client = app.state::<SourceHttp>().get_client(app, source_id);
 
@@ -145,7 +163,14 @@ pub async fn request(
         }
     };
 
-    let http_resp = req.send().await.wrap_err("发送http请求失败")?;
+    let http_resp = match req.send().await {
+        Ok(http_resp) => http_resp,
+        Err(err) => {
+            let site_error = crate::guard::classify::SiteError::network(format!("发送http请求`{}`失败: {err}", request.url));
+            request_token.fail(&site_error);
+            return Err(eyre!("发送http请求失败: {err}"));
+        }
+    };
 
     let status = http_resp.status().as_u16();
     let url = http_resp.url().to_string();
@@ -177,6 +202,22 @@ pub async fn request(
         bytes.extend_from_slice(&chunk);
         if bytes.len() > MAX_RESPONSE_BYTES {
             return Err(eyre!("http响应超过大小上限`{MAX_RESPONSE_BYTES}`字节"));
+        }
+    }
+
+    // 把结果汇报给guard(429/5xx等计为站点信号触发降速与熔断)，但响应本身原样交给extractor处理
+    // 200的正常页面(HTML/JSON)算成功；只有挑战页特征或异常状态码才算失败
+    let snippet = String::from_utf8_lossy(&bytes[..bytes.len().min(4096)]).to_string();
+    let cf_mitigated = headers.contains_key("cf-mitigated");
+    if status == 200 && !cf_mitigated && !crate::guard::classify::body_is_challenge(&snippet) {
+        request_token.succeed();
+    } else {
+        let site_error =
+            crate::guard::classify::SiteError::for_api(status, None, cf_mitigated, &snippet);
+        if site_error.counts {
+            request_token.fail(&site_error);
+        } else {
+            request_token.succeed();
         }
     }
 

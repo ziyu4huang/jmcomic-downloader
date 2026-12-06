@@ -13,6 +13,7 @@ import { PhInfo, PhUser, PhClockCounterClockwise } from '@phosphor-icons/vue'
 import DownloadedPane from './panes/DownloadedPane/DownloadedPane.vue'
 import { useStore } from './store.ts'
 import LogDialog from './dialogs/LogDialog.vue'
+import ComicDeleteConfirmDialog from './dialogs/ComicDeleteConfirmDialog.vue'
 import WeeklyPane from './panes/WeeklyPane.vue'
 import SourcePane from './panes/SourcePane/SourcePane.vue'
 import { runSelfTest } from './source/extractorHost.ts'
@@ -154,6 +155,7 @@ onMounted(async () => {
     <LoginDialog v-model:showing="loginDialogShowing" />
     <AboutDialog v-model:showing="aboutDialogShowing" />
     <LogDialog v-model:showing="logViewerShowing" />
+    <ComicDeleteConfirmDialog v-model:showing="store.comicDeleteConfirmShowing" />
   </div>
 </template>
 

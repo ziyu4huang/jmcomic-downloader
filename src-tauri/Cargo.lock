@@ -2228,6 +2228,7 @@ dependencies = [
  "bytes",
  "encoding_rs",
  "eyre",
+ "fastrand",
  "flate2",
  "futures-util",
  "image",

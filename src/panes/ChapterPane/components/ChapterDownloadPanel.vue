@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { ChapterInfo, commands, ComicCheckReport, DownloadTaskState } from '../../../bindings.ts'
 import type { Comic } from '../../../bindings.ts'
 import { useStore } from '../../../store.ts'
-import { DropdownOption, NButton, NCheckbox, NDropdown, NRadioButton, NRadioGroup, NSelect, useMessage } from 'naive-ui'
+import { DropdownOption, NButton, NCheckbox, NDropdown, NEmpty, NRadioButton, NRadioGroup, NSelect, useMessage } from 'naive-ui'
 import type { SelectOption } from 'naive-ui'
 import { PhBroom, PhMagnifyingGlass, PhWrench } from '@phosphor-icons/vue'
 import { NIcon } from 'naive-ui'
@@ -37,7 +37,8 @@ const selectionOptions: PartialSelectionOptions = {
 
 const chapterInfos = computed<ChapterInfo[]>(() => store.pickedComic?.chapterInfos ?? [])
 // 章节排序/过滤(下载与导出面板共用同一份设置)，下载顺序与列表显示顺序一致
-const { sortMode, filterAbnormal, visibleChapters, abnormalCount, filterReliable } = useChapterOrdering(chapterInfos)
+const { sortMode, filterAbnormal, chapterType, visibleChapters, abnormalCount, episodeCount, volumeCount, filterReliable } =
+  useChapterOrdering(chapterInfos)
 const sortOptions = computed<SelectOption[]>(() =>
   CHAPTER_SORT_MODES.map((mode) => ({ label: t(`chapter.sort.${mode}`), value: mode })),
 )
@@ -67,7 +68,7 @@ const pagedChapters = computed(() => {
 })
 
 // 排序/过滤改变后章节顺序变了，回到第一页避免看错位置
-watch([sortMode, filterAbnormal], () => {
+watch([sortMode, filterAbnormal, chapterType], () => {
   chapterPage.value = 1
 })
 
@@ -318,9 +319,9 @@ function imgCountMismatch(expected: number | null, actual: number | null): strin
   return t('chapter.problem.imgCountMismatch', { expected, actual })
 }
 
-/** 用extractor核对章节的应有图片数(限并发)，结果直接写进检查报告 */
+/** 用extractor核对章节的应有图片数(限并发，守同源上限)，结果直接写进检查报告 */
 async function fillExpectedCountsFromSource(comic: Comic, chapters: ComicCheckReport['chapters']) {
-  const concurrency = Math.max(1, store.config?.chapterConcurrency ?? 1)
+  const concurrency = Math.max(1, store.config?.sourceChapterConcurrency ?? 1)
   let next = 0
   const workers = Array.from({ length: Math.min(concurrency, chapters.length) }, async () => {
     while (next < chapters.length) {
@@ -468,6 +469,16 @@ const ChapterCheckbox = defineComponent({
         }}
       </span>
       <span v-if="!filterReliable" class="text-xs text-gray select-none">{{ t('chapter.sortRuleUnclear') }}</span>
+      <!-- 类型切换: 单行本(第N卷)与连载话(第N話)混排的漫画才显示 -->
+      <n-radio-group
+        v-if="volumeCount > 0"
+        v-model:value="chapterType"
+        size="small"
+        :aria-label="t('chapter.type.label')">
+        <n-radio-button value="all">{{ t('chapter.type.all') }}({{ chapterInfos.length }})</n-radio-button>
+        <n-radio-button value="episode">{{ t('chapter.type.episode') }}({{ episodeCount }})</n-radio-button>
+        <n-radio-button value="volume">{{ t('chapter.type.volume') }}({{ volumeCount }})</n-radio-button>
+      </n-radio-group>
       <span v-if="chapterPageCount > 1" class="text-sm text-gray select-none">
         {{ t('chapter.pageOf', { page: chapterPage, total: chapterPageCount }) }}
       </span>
@@ -528,7 +539,9 @@ const ChapterCheckbox = defineComponent({
     <div
       class="chapter-download-pane-selection-container box-border p-2 overflow-auto h-full"
       @contextmenu="showDropdown">
-      <div class="grid grid-cols-3 gap-1.5 w-full">
+      <!-- 类型过滤后没有章节时给个说明，避免看起来像加载失败 -->
+      <n-empty v-if="pagedChapters.length === 0" class="mt-8" :description="t('chapter.typeEmpty')" />
+      <div v-else class="grid grid-cols-3 gap-1.5 w-full">
         <ChapterCheckbox v-for="chapter in pagedChapters" :key="chapter.chapterId" :chapter="chapter" />
       </div>
     </div>

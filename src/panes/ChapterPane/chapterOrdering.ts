@@ -4,6 +4,7 @@
  * - 标题带番外/公告等关键词的也算「非正常章节」，可以过滤掉
  * - 「只看正常章节」默认开启，关掉就能全显(除错用)，非正常章节会以半透明样式区分
  * - 编号排序的抓取规则在全漫画大部分章节都抓不到编号时自动失效(规则不可靠时不过滤，避免整本被隐藏)
+ * - 单行本(第N卷/Vol.N)与连载话(第N話)混在一起的漫画可按类型切换显示: 全部/只看话/只看单行本
  * 纯函数与本模块导出的规则都由 tests/chapterOrdering.test.ts 覆盖
  */
 import { computed, ref } from 'vue'
@@ -23,13 +24,29 @@ export type ChapterSortMode =
 
 export const CHAPTER_SORT_MODES: readonly ChapterSortMode[] = ['site', 'siteReversed', 'numberAsc', 'numberDesc']
 
-// 排序设置是模块级单例: 下载/导出面板共用同一份，切换分页不打架
+/** 章节类型过滤: 全部 / 只看连载话(第N話) / 只看单行本(第N卷) */
+export type ChapterTypeFilter =
+  /** 全部显示 */
+  | 'all'
+  /** 只看连载话(第N話型) */
+  | 'episode'
+  /** 只看单行本(第N卷/Vol.N型) */
+  | 'volume'
+
+export const CHAPTER_TYPE_FILTERS: readonly ChapterTypeFilter[] = ['all', 'episode', 'volume']
+
+// 排序与过滤设置是模块级单例: 下载/导出面板共用同一份，切换分页不打架
 const sortMode = ref<ChapterSortMode>('site')
 const filterAbnormal = ref<boolean>(true)
+const chapterType = ref<ChapterTypeFilter>('all')
 
 /** 读取共用的排序设置(下载/导出面板与agentBridge都用这个) */
-export function chapterOrderingState(): { sortMode: Ref<ChapterSortMode>; filterAbnormal: Ref<boolean> } {
-  return { sortMode, filterAbnormal }
+export function chapterOrderingState(): {
+  sortMode: Ref<ChapterSortMode>
+  filterAbnormal: Ref<boolean>
+  chapterType: Ref<ChapterTypeFilter>
+} {
+  return { sortMode, filterAbnormal, chapterType }
 }
 
 // region 章节编号解析规则
@@ -58,15 +75,18 @@ function cnNumeralToNumber(text: string): number | null {
 
 /**
  * 从章节标题里抓章节编号，抓不到返回`null`
- * 规则按优先级依次尝试: 第N話(含范围) → 第N話(中文数字) → Ch./Chapter/Ep.# → #N → N話 → 开头的编号(含[001]/(12)/001-005样式)
+ * 规则按优先级依次尝试: 第N話/卷(含范围) → 第N話/卷(中文数字) → Ch./Chapter/Ep.# → Vol.# → #N → 单行本# → 卷# → N話/卷 → 开头的编号(含[001]/(12)/001-005样式)
  */
 export function parseChapterNumber(title: string): number | null {
   const patterns: RegExp[] = [
-    /第\s*(\d+(?:\.\d+)?)(?:\s*[-—–~至到]\s*\d+(?:\.\d+)?)?\s*[話话回卷集弹彈]/,
-    /第\s*([零〇一二三四五六七八九十百千两兩]+)\s*[話话回卷集弹彈]/,
+    /第\s*(\d+(?:\.\d+)?)(?:\s*[-—–~至到]\s*\d+(?:\.\d+)?)?\s*[話话回卷捲巻集弹彈]/,
+    /第\s*([零〇一二三四五六七八九十百千两兩]+)\s*[話话回卷捲巻集弹彈]/,
     /\b(?:chapter|ch|ep)\.?\s*(\d+(?:\.\d+)?)/i,
+    /\bvol(?:ume)?\.?\s*(\d+(?:\.\d+)?)/i,
     /#\s*(\d+(?:\.\d+)?)/,
-    /(\d+(?:\.\d+)?)\s*[話话回卷集弹彈]/,
+    /(?:单行本|單行本)\s*(\d+(?:\.\d+)?)/,
+    /[卷捲巻]\s*(\d+(?:\.\d+)?)/,
+    /(\d+(?:\.\d+)?)\s*[話话回卷捲巻集弹彈]/,
     /^[[(（【]\s*(\d+(?:\.\d+)?)/,
     /^\s*(\d+(?:\.\d+)?)(?:\s*[-—–~]\s*\d+(?:\.\d+)*)?/,
   ]
@@ -89,6 +109,19 @@ export function parseChapterNumber(title: string): number | null {
   }
   return null
 }
+
+// region 单行本/连载话分类
+
+/** 「单行本」类标题的特征(第01卷/第十二卷/05卷/卷4/Vol.2/Volume 3/单行本5) */
+const VOLUME_TITLE_PATTERN =
+  /第\s*(?:\d+(?:\.\d+)?|[零〇一二三四五六七八九十百千两兩]+)\s*[卷捲巻]|[卷捲巻]\s*\d|\d\s*[卷捲巻]|(?:单行本|單行本)|\bvol(?:ume)?\.?\s*\d/i
+
+/** 标题是否属于「单行本」(第N卷/Vol.N型)；否则视为连载话(第N話型) */
+export function isVolumeChapterTitle(title: string): boolean {
+  return VOLUME_TITLE_PATTERN.test(title)
+}
+
+// endregion
 
 /** 非「正常章节」的关键词(番外/公告/贺图之类的杂篇)，命中即视为非正常章节(即使抓得到编号，如`番外1`) */
 const ABNORMAL_KEYWORDS =
@@ -139,11 +172,20 @@ function sortByIdNumber(chapters: ChapterInfo[], direction: 1 | -1): ChapterInfo
 /**
  * 对章节列表应用排序与过滤:
  * - `filterAbnormal`为`true`时隐藏非正常章节(规则不可靠的漫画不过滤)
+ * - `chapterType`为`episode`/`volume`时只显示对应类型(连载话/单行本)
  * - 排序不改变原数组，返回新数组
  */
-export function orderChapters(chapters: ChapterInfo[], mode: ChapterSortMode, filterAbnormal: boolean): ChapterInfo[] {
+export function orderChapters(
+  chapters: ChapterInfo[],
+  mode: ChapterSortMode,
+  filterAbnormal: boolean,
+  chapterType: ChapterTypeFilter = 'all',
+): ChapterInfo[] {
   const effectiveFilter = filterAbnormal && isFilterReliable(chapters)
-  const filtered = effectiveFilter ? chapters.filter((chapter) => isNormalChapterTitle(chapter.chapterTitle)) : chapters
+  let filtered = effectiveFilter ? chapters.filter((chapter) => isNormalChapterTitle(chapter.chapterTitle)) : chapters
+  if (chapterType !== 'all') {
+    filtered = filtered.filter((chapter) => (chapterType === 'volume') === isVolumeChapterTitle(chapter.chapterTitle))
+  }
   switch (mode) {
     case 'site':
       return filtered
@@ -161,18 +203,26 @@ export function orderChapters(chapters: ChapterInfo[], mode: ChapterSortMode, fi
  * 传入面板的章节列表，返回列表的展示顺序与排序设置的响应式引用
  */
 export function useChapterOrdering(chapterInfos: Ref<ChapterInfo[]>) {
-  const visibleChapters = computed(() => orderChapters(chapterInfos.value, sortMode.value, filterAbnormal.value))
+  const visibleChapters = computed(() =>
+    orderChapters(chapterInfos.value, sortMode.value, filterAbnormal.value, chapterType.value),
+  )
   /** 非正常章节数(规则可靠才算，否则全部视为正常) */
   const abnormalCount = computed(() =>
     isFilterReliable(chapterInfos.value)
       ? chapterInfos.value.filter((chapter) => !isNormalChapterTitle(chapter.chapterTitle)).length
       : 0,
   )
+  /** 单行本(第N卷/Vol.N)数量，大于0时界面上才显示类型切换 */
+  const volumeCount = computed(() => chapterInfos.value.filter((chapter) => isVolumeChapterTitle(chapter.chapterTitle)).length)
   return {
     sortMode,
     filterAbnormal,
+    chapterType,
     visibleChapters,
     abnormalCount,
+    volumeCount,
+    /** 连载话(第N話)数量，= 总数-单行本数 */
+    episodeCount: computed(() => chapterInfos.value.length - volumeCount.value),
     /** 编号规则是否可靠(不可靠时过滤不生效，界面上要提示) */
     filterReliable: computed(() => isFilterReliable(chapterInfos.value)),
   }

@@ -110,6 +110,35 @@ async deleteDownloadTask(chapterId: number) : Promise<Result<null, CommandError>
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * 删除本地库存里的整本漫画: 先移除它的下载任务，再删除它的下载目录与导出目录
+ * 待删路径由扫描下载目录推导，不信任外部传入的路径
+ */
+async deleteDownloadedComic(comicId: number) : Promise<Result<null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("delete_downloaded_comic", { comicId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * 批量恢复失败的下载任务(重置尝试次数并转回Pending)，返回恢复的任务数
+ */
+async retryFailedDownloadTasks() : Promise<Result<number, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("retry_failed_download_tasks") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * 全部来源的下载健康快照(熔断状态/冷却时刻/降速档/最近错误)
+ */
+async getDownloadHealth() : Promise<SourceHealthSnapshot[]> {
+    return await TAURI_INVOKE("get_download_health");
+},
 async downloadComic(aid: number) : Promise<Result<null, CommandError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("download_comic", { aid }) };
@@ -498,6 +527,22 @@ action: string;
  */
 args: JsonValue }
 export type ApiDomainMode = "Domain1" | "Domain2" | "Domain3" | "Domain4" | "Domain5" | "Custom"
+/**
+ * 熔断器状态
+ */
+export type BreakerStatus = 
+/**
+ * 正常放行
+ */
+"closed" | 
+/**
+ * 冷却到期后的试水阶段，同时只放行一个请求
+ */
+"halfOpen" | 
+/**
+ * 冷却中，直接拒绝下载请求
+ */
+"open"
 export type Category = { id: string | null; title: string | null }
 export type CategoryInWeeklyInfo = { id: string; title: string; time: string }
 export type CategoryRespData = { id: string | null; title: string | null }
@@ -578,7 +623,35 @@ comicId: string;
  */
 cover?: SourceImage | null }
 export type CommandError = { err_title: string; message: string }
-export type Config = { username: string; password: string; downloadDir: string; exportDir: string; downloadFormat: DownloadFormat; dirFmt: string; proxyMode: ProxyMode; proxyHost: string; proxyPort: number; enableFileLogger: boolean; chapterConcurrency: number; chapterDownloadIntervalSec: number; imgConcurrency: number; imgDownloadIntervalSec: number; downloadAllFavoritesIntervalSec: number; updateDownloadedComicsIntervalSec: number; apiDomainMode: ApiDomainMode; customApiDomain: string; shouldDownloadCover: boolean; createPdfConcurrency: number; enableMergePdf: boolean; 
+export type Config = { username: string; password: string; downloadDir: string; exportDir: string; downloadFormat: DownloadFormat; dirFmt: string; proxyMode: ProxyMode; proxyHost: string; proxyPort: number; enableFileLogger: boolean; chapterConcurrency: number; chapterDownloadIntervalSec: number; 
+/**
+ * 同一来源的章节并发上限(不同来源互不影响)，改完立即生效
+ */
+sourceChapterConcurrency: number; imgConcurrency: number; imgDownloadIntervalSec: number; 
+/**
+ * 同一来源的页面/接口请求最小间隔(毫秒)，0为不限制
+ */
+sourcePageIntervalMs: number; 
+/**
+ * 同一来源的图片请求最小间隔(毫秒)，0为不限制
+ */
+sourceImgIntervalMs: number; 
+/**
+ * 图片下载失败时的自动重试次数
+ */
+imgMaxRetries: number; 
+/**
+ * 章节下载失败时的自动重试次数
+ */
+chapterMaxRetries: number; 
+/**
+ * 下载保护总开关(节拍+熔断+自动降速)，出问题时可关掉排查
+ */
+enableSourceGuard: boolean; 
+/**
+ * JM线路失效时自动换线(只在内置线路间轮换，换线后可能需要重新登录)
+ */
+autoSwitchApiDomain: boolean; downloadAllFavoritesIntervalSec: number; updateDownloadedComicsIntervalSec: number; apiDomainMode: ApiDomainMode; customApiDomain: string; shouldDownloadCover: boolean; createPdfConcurrency: number; enableMergePdf: boolean; 
 /**
  * 导出跳过模式
  */
@@ -595,6 +668,46 @@ export type DownloadAllFavoritesEvent = { event: "GetFavoritesStart" } | { event
 export type DownloadEvent = { event: "Speed"; data: { speed: string } } | { event: "Sleeping"; data: { chapterId: number; remainingSec: number } } | { event: "TaskCreate"; data: { state: DownloadTaskState; comic: Comic; chapterInfo: ChapterInfo; downloadedImgCount: number; totalImgCount: number } } | { event: "TaskDelete"; data: { chapterId: number } } | { event: "TaskUpdate"; data: { chapterId: number; state: DownloadTaskState; downloadedImgCount: number; totalImgCount: number } }
 export type DownloadFormat = "Jpeg" | "Png" | "Webp"
 export type DownloadTaskState = "Pending" | "Downloading" | "Paused" | "Completed" | "Failed"
+/**
+ * 错误类别(快照与日志里用小写英文，界面上的多语言文案由前端按类别拼装)
+ */
+export type ErrorKind = 
+/**
+ * 429被限流，站点在赶人
+ */
+"rateLimited" | 
+/**
+ * Cloudflare挑战页，请求已经被当机器人处理
+ */
+"challenge" | 
+/**
+ * 403等被拒绝访问
+ */
+"blocked" | 
+/**
+ * JM线路下线(接口返回非JSON，或404/410)，是唯一触发自动换线的类别
+ */
+"domainDead" | 
+/**
+ * 5xx服务器错误
+ */
+"serverError" | 
+/**
+ * 超时、连接失败等网络问题(不触发换线)
+ */
+"network" | 
+/**
+ * 200但内容不是图片(占位图/损坏数据)
+ */
+"badResponse" | 
+/**
+ * 图片404/410(章节里没有这张图，重试也没用)
+ */
+"notFound" | 
+/**
+ * 本地错误(磁盘、元数据)，与站点无关
+ */
+"local"
 export type ExportCbzEvent = { event: "Start"; data: { uuid: string; comicTitle: string; total: number } } | { event: "Progress"; data: { uuid: string; current: number } } | { event: "Error"; data: { uuid: string } } | { event: "End"; data: { uuid: string; comicId: number; chapterExportDir: string } }
 export type ExportPdfEvent = { event: "CreateStart"; data: { uuid: string; comicTitle: string; total: number } } | { event: "CreateProgress"; data: { uuid: string; current: number } } | { event: "CreateError"; data: { uuid: string } } | { event: "CreateEnd"; data: { uuid: string; comicId: number; chapterExportDir: string } } | { event: "MergeStart"; data: { uuid: string; comicTitle: string; total: number } } | { event: "MergeProgress"; data: { uuid: string; current: number } } | { event: "MergeError"; data: { uuid: string } } | { event: "MergeEnd"; data: { uuid: string; comicId: number; chapterExportDir: string } }
 /**
@@ -620,6 +733,7 @@ export type GetUserProfileRespData = { uid: string; username: string; email: str
 export type GetWeeklyInfoRespData = { categories: CategoryInWeeklyInfo[]; type: WeeklyType[] }
 export type GetWeeklyResult = { total: number; list: ComicInWeekly[] }
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key in string]: JsonValue }
+export type LastError = { kind: ErrorKind; message: string; atEpochMs: number }
 export type LogEvent = { jsonRaw: string }
 export type LogLevel = "TRACE" | "DEBUG" | "INFO" | "WARN" | "ERROR"
 export type LogMetadata = { timestamp: string; level: LogLevel; fields: { [key in string]: JsonValue }; target: string; filename: string; line_number: number; span?: JsonValue; spans?: LogSpan[] }
@@ -673,6 +787,10 @@ createdAt?: number;
  * 更新时间(unix毫秒)
  */
 updatedAt?: number }
+/**
+ * 健康快照(本机API与界面的健康条都用它)
+ */
+export type SourceHealthSnapshot = { sourceKey: string; status: BreakerStatus; cooldownUntilEpochMs: number | null; slowLevel: number; openStreak: number; lastError: LastError | null }
 export type SourceHttpBody = { json: JsonValue } | { form: { [key in string]: string } } | { text: string } | 
 /**
  * base64编码的二进制内容

@@ -20,6 +20,8 @@ use tauri::AppHandle;
 use tracing::instrument;
 
 use crate::extensions::{AppHandleExt, EyreReportToMessage};
+use crate::guard::{self, classify::SiteError, GateError, Lane};
+use crate::image_fetch::{self, FetchError};
 use crate::responses::{
     GetChapterRespData, GetComicRespData, GetFavoriteRespData, GetUserProfileRespData,
     GetWeeklyInfoRespData, GetWeeklyRespData, JmResp, RedirectRespData, SearchResp, SearchRespData,
@@ -71,6 +73,16 @@ pub struct JmClient {
     api_client: Arc<RwLock<ClientWithMiddleware>>,
     api_jar: Arc<Jar>,
     img_client: Arc<RwLock<ClientWithMiddleware>>,
+    /// 自动换线的运行期覆盖(仅内置线路间轮换)；`None`表示按用户配置的线路请求
+    line_override: Arc<RwLock<Option<String>>>,
+    /// 已知失效的内置线路，轮换时跳过；线路恢复成功后移除
+    dead_lines: Arc<RwLock<Vec<String>>>,
+}
+
+/// JM接口的响应: 状态码与已读好的正文(jm_request里完成分类与guard统计)
+pub(crate) struct JmHttpResponse {
+    pub status: StatusCode,
+    pub body: String,
 }
 
 impl JmClient {
@@ -87,7 +99,58 @@ impl JmClient {
             api_client,
             api_jar,
             img_client,
+            line_override: Arc::new(RwLock::new(None)),
+            dead_lines: Arc::new(RwLock::new(Vec::new())),
         }
+    }
+
+    /// 当前生效的接口线路: 自动换线的覆盖优先，否则用用户配置的线路
+    fn effective_api_domain(&self) -> String {
+        if let Some(domain) = self.line_override.read().clone() {
+            return domain;
+        }
+        self.app.get_config().read().get_api_domain()
+    }
+
+    /// 线路下线时在内置线路间轮换到下一条没失效的线路(`Custom`模式永不换线)
+    /// 返回换到的线路；全部失效时返回`None`(继续用当前线路)
+    fn rotate_api_domain(&self) -> Option<String> {
+        let builtin = [
+            crate::config::API_DOMAIN_1,
+            crate::config::API_DOMAIN_2,
+            crate::config::API_DOMAIN_3,
+            crate::config::API_DOMAIN_4,
+            crate::config::API_DOMAIN_5,
+        ];
+        let current = self.effective_api_domain();
+        let mut dead_lines = self.dead_lines.write();
+        if !dead_lines.contains(&current) {
+            dead_lines.push(current.clone());
+        }
+        let start = builtin.iter().position(|domain| *domain == current)? + 1;
+        for offset in 0..builtin.len() {
+            let candidate = builtin[(start + offset) % builtin.len()];
+            if !dead_lines.contains(&candidate.to_string()) {
+                *self.line_override.write() = Some(candidate.to_string());
+                return Some(candidate.to_string());
+            }
+        }
+        None
+    }
+
+    /// 请求成功时清理换线状态: 当前覆盖线路标记为恢复，回到用户配置的线路
+    fn note_api_success(&self) {
+        let override_domain = self.line_override.write().take();
+        if let Some(domain) = override_domain {
+            self.dead_lines.write().retain(|dead| dead != &domain);
+            tracing::info!(err_title = "JM线路已恢复", message = format!("线路`{domain}`恢复正常，回到用户配置的线路"));
+        }
+    }
+
+    /// 清除自动换线状态(用户改了线路配置时调用)
+    pub fn clear_line_override(&self) {
+        *self.line_override.write() = None;
+        self.dead_lines.write().clear();
     }
 
     pub fn reload_client(&self) {
@@ -104,7 +167,7 @@ impl JmClient {
         query: Option<serde_json::Value>,
         form: Option<serde_json::Value>,
         ts: u64,
-    ) -> eyre::Result<reqwest::Response> {
+    ) -> eyre::Result<JmHttpResponse> {
         let tokenparam = format!("{ts},{APP_VERSION}");
         let token = if path == ApiPath::GetScrambleId {
             utils::md5_hex(&format!("{ts}{APP_TOKEN_SECRET_2}"))
@@ -112,7 +175,18 @@ impl JmClient {
             utils::md5_hex(&format!("{ts}{APP_TOKEN_SECRET}"))
         };
 
-        let api_domain = self.app.get_config().read().get_api_domain();
+        // 请求前过guard(节拍+熔断)；登录请求的失败不计入健康统计，免得输错密码把JM冷却掉
+        let source_guard = self.app.get_source_guard().inner().clone();
+        source_guard.refresh_config(&self.app.get_config().read());
+        let reportable = path != ApiPath::Login;
+        let request_token = match source_guard.clone().acquire(guard::JM_SOURCE_KEY, Lane::Page).await {
+            Ok(request_token) => Some(request_token),
+            Err(GateError::CoolingDown { retry_at }) => {
+                return Err(eyre!("{}", GateError::CoolingDown { retry_at }.user_message()));
+            }
+        };
+
+        let api_domain = self.effective_api_domain();
         let path = path.as_str();
         let request = self
             .api_client
@@ -125,16 +199,81 @@ impl JmClient {
         let http_resp = match form {
             Some(payload) => request.query(&query).form(&payload).send().await,
             None => request.query(&query).send().await,
-        }
-        .map_err(|e| {
-            if e.is_timeout() {
-                eyre::Report::from(e).wrap_err("连接超时，请使用代理或换条线路重试")
-            } else {
-                eyre::Report::from(e)
+        };
+        let http_resp = match http_resp {
+            Ok(http_resp) => http_resp,
+            Err(e) => {
+                let message = if e.is_timeout() {
+                    "连接超时，请使用代理或换条线路重试".to_string()
+                } else {
+                    e.to_string()
+                };
+                let site_error = SiteError::network(format!("JM接口`{path}`请求失败: {message}"));
+                if reportable {
+                    if let Some(request_token) = request_token {
+                        request_token.fail(&site_error);
+                    }
+                }
+                return Err(eyre::Report::from(e).wrap_err(message));
             }
-        })?;
+        };
 
-        Ok(http_resp)
+        let status = http_resp.status();
+        let retry_after = http_resp
+            .headers()
+            .get(reqwest::header::RETRY_AFTER)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.trim().parse::<u64>().ok())
+            .map(|seconds| std::time::Duration::from_secs(seconds.min(60 * 60)));
+        let cf_mitigated = http_resp.headers().contains_key("cf-mitigated");
+        let body = http_resp.text().await.unwrap_or_default();
+
+        // 挑战页的正文是Cloudflare的大页HTML，直接换干净的错误信息
+        if cf_mitigated || body.to_lowercase().contains("cf_chl_") {
+            let site_error = SiteError::for_api(status.as_u16(), retry_after, cf_mitigated, &body);
+            if reportable {
+                if let Some(request_token) = request_token {
+                    request_token.fail(&site_error);
+                }
+            }
+            return Err(eyre!("{}", site_error.message));
+        }
+        if status == StatusCode::OK {
+            // 200但不是JSON: 线路下线的典型表现
+            let looks_json = body.trim_start().starts_with('{') || body.trim_start().starts_with('[');
+            if !looks_json {
+                let site_error = SiteError::domain_dead(&body);
+                if reportable {
+                    if let Some(request_token) = request_token {
+                        request_token.fail(&site_error);
+                    }
+                }
+                // 线路下线且开启自动换线: 在内置线路间轮换(运行期覆盖，重启回到用户配置)
+                if self.app.get_config().read().auto_switch_api_domain {
+                    if let Some(new_domain) = self.rotate_api_domain() {
+                        tracing::warn!(
+                            err_title = "JM线路已自动切换",
+                            message = format!("线路`{api_domain}`返回异常内容，已切到`{new_domain}`；切换线路后可能需要重新登录")
+                        );
+                    }
+                }
+                return Err(eyre!("{}", site_error.message));
+            }
+            if let Some(request_token) = request_token {
+                request_token.succeed();
+            }
+            // 请求成功: 清掉自动换线的覆盖(线路恢复了就回到用户配置的线路)
+            self.note_api_success();
+            return Ok(JmHttpResponse { status, body });
+        }
+        // 其余非200: 分类并统计，状态码与正文仍交给调用方(它们有更具体的错误文案)
+        let site_error = SiteError::for_api(status.as_u16(), retry_after, cf_mitigated, &body);
+        if reportable {
+            if let Some(request_token) = request_token {
+                request_token.fail(&site_error);
+            }
+        }
+        Ok(JmHttpResponse { status, body })
     }
 
     async fn jm_get(
@@ -142,7 +281,7 @@ impl JmClient {
         path: ApiPath,
         query: Option<serde_json::Value>,
         ts: u64,
-    ) -> eyre::Result<reqwest::Response> {
+    ) -> eyre::Result<JmHttpResponse> {
         self.jm_request(reqwest::Method::GET, path, query, None, ts)
             .await
     }
@@ -153,7 +292,7 @@ impl JmClient {
         query: Option<serde_json::Value>,
         payload: Option<serde_json::Value>,
         ts: u64,
-    ) -> eyre::Result<reqwest::Response> {
+    ) -> eyre::Result<JmHttpResponse> {
         self.jm_request(reqwest::Method::POST, path, query, payload, ts)
             .await
     }
@@ -172,8 +311,7 @@ impl JmClient {
         // 发送登录请求
         let http_resp = self.jm_post(ApiPath::Login, None, Some(form), ts).await?;
         // 检查http响应状态码
-        let status = http_resp.status();
-        let body = http_resp.text().await?;
+        let JmHttpResponse { status, body } = http_resp;
         if status != reqwest::StatusCode::OK {
             return Err(eyre!(
                 "使用账号密码登录失败，预料之外的状态码({status}): {body}"
@@ -209,8 +347,7 @@ impl JmClient {
             .jm_post(ApiPath::GetUserProfile, None, None, ts)
             .await?;
         // 检查http响应状态码
-        let status = http_resp.status();
-        let body = http_resp.text().await?;
+        let JmHttpResponse { status, body } = http_resp;
         if status == reqwest::StatusCode::UNAUTHORIZED {
             return Err(eyre!("获取用户信息失败，Cookie无效或已过期，请重新登录"));
         } else if status != reqwest::StatusCode::OK {
@@ -264,8 +401,7 @@ impl JmClient {
         // 发送搜索请求
         let http_resp = self.jm_get(ApiPath::Search, Some(query), ts).await?;
         // 检查http响应状态码
-        let status = http_resp.status();
-        let body = http_resp.text().await?;
+        let JmHttpResponse { status, body } = http_resp;
         if status != reqwest::StatusCode::OK {
             return Err(eyre!("搜索失败，预料之外的状态码({status}): {body}"));
         }
@@ -304,8 +440,7 @@ impl JmClient {
         // 发送获取漫画请求
         let http_resp = self.jm_get(ApiPath::GetComic, Some(query), ts).await?;
         // 检查http响应状态码
-        let status = http_resp.status();
-        let body = http_resp.text().await?;
+        let JmHttpResponse { status, body } = http_resp;
         if status != reqwest::StatusCode::OK {
             return Err(eyre!("获取漫画失败，预料之外的状态码({status}): {body}"));
         }
@@ -337,8 +472,7 @@ impl JmClient {
         // 发送获取章节请求
         let http_resp = self.jm_get(ApiPath::GetChapter, Some(query), ts).await?;
         // 检查http响应状态码
-        let status = http_resp.status();
-        let body = http_resp.text().await?;
+        let JmHttpResponse { status, body } = http_resp;
         if status != reqwest::StatusCode::OK {
             return Err(eyre!("获取章节失败，预料之外的状态码({status}): {body}"));
         }
@@ -377,8 +511,7 @@ impl JmClient {
         // 发送获取scramble_id请求
         let http_resp = self.jm_get(ApiPath::GetScrambleId, Some(query), ts).await?;
         // 检查http响应状态码
-        let status = http_resp.status();
-        let body = http_resp.text().await?;
+        let JmHttpResponse { status, body } = http_resp;
         if status != reqwest::StatusCode::OK {
             return Err(eyre!(
                 "获取scramble_id失败，预料之外的状态码({status}): {body}"
@@ -416,8 +549,7 @@ impl JmClient {
             .jm_get(ApiPath::GetFavoriteFolder, Some(query), ts)
             .await?;
         // 检查http响应状态码
-        let status = http_resp.status();
-        let body = http_resp.text().await?;
+        let JmHttpResponse { status, body } = http_resp;
         if status != reqwest::StatusCode::OK {
             return Err(eyre!("获取收藏夹失败，预料之外的状态码({status}): {body}"));
         }
@@ -447,8 +579,7 @@ impl JmClient {
         let ts = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
         let http_resp = self.jm_get(ApiPath::GetWeeklyInfo, None, ts).await?;
         // 检查http响应状态码
-        let status = http_resp.status();
-        let body = http_resp.text().await?;
+        let JmHttpResponse { status, body } = http_resp;
         if status != reqwest::StatusCode::OK {
             return Err(eyre!(
                 "获取每周必看信息失败，预料之外的状态码({status}): {body}"
@@ -491,8 +622,7 @@ impl JmClient {
         });
         let http_resp = self.jm_get(ApiPath::GetWeekly, Some(query), ts).await?;
         // 检查http响应状态码
-        let status = http_resp.status();
-        let body = http_resp.text().await?;
+        let JmHttpResponse { status, body } = http_resp;
         if status != reqwest::StatusCode::OK {
             return Err(eyre!(
                 "获取每周必看信息失败，预料之外的状态码({status}): {body}"
@@ -529,8 +659,7 @@ impl JmClient {
             .jm_post(ApiPath::GetFavoriteFolder, None, Some(form), ts)
             .await?;
         // 检查http响应状态码
-        let status = http_resp.status();
-        let body = http_resp.text().await?;
+        let JmHttpResponse { status, body } = http_resp;
         if status != reqwest::StatusCode::OK {
             return Err(eyre!(
                 "收藏/取消收藏 失败，预料之外的状态码({status}): {body}"
@@ -557,89 +686,91 @@ impl JmClient {
         Ok(toggle_favorite_resp_data)
     }
 
+    /// 下载JM的图片: guard按图片类节拍限速，错误统一分类(供上层决定重试策略)
     #[instrument(level = "error", skip_all, fields(url = url))]
-    pub async fn get_img_data_and_format(&self, url: &str) -> eyre::Result<(Bytes, ImageFormat)> {
-        let request = self
-            .img_client
-            .read()
-            .get(url)
-            .header("user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36");
-        let http_resp = request.send().await?;
-
-        let status = http_resp.status();
-        if status != StatusCode::OK {
-            let text = http_resp.text().await?;
-            let err = eyre!("下载图片失败，预料之外的状态码: {text}");
-            return Err(err);
-        }
-
-        let mut image_data = http_resp.bytes().await?;
-
-        if image_data.is_empty() {
-            // 如果图片为空，说明jm那边缓存失效了，带上时间戳再次请求，以避免缓存
-            let ts = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
-            let query = json!({"ts": ts});
-            let request = self.img_client.read().get(url).query(&query);
-
-            let http_resp = request.send().await?;
-            let status = http_resp.status();
-            if status != StatusCode::OK {
-                let text = http_resp.text().await?;
-                let err = eyre!("下载图片失败，预料之外的状态码: {text}");
-                return Err(err);
+    pub async fn get_img_data_and_format(&self, url: &str) -> Result<(Bytes, ImageFormat), FetchError> {
+        let source_guard = self.app.get_source_guard().inner().clone();
+        source_guard.refresh_config(&self.app.get_config().read());
+        let img_client = self.img_client.read().clone();
+        image_fetch::fetch_image(&source_guard, guard::JM_SOURCE_KEY, url, move |url| {
+            let img_client = img_client.clone();
+            async move {
+                img_client
+                    .get(&url)
+                    .header("user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36")
+                    .send()
+                    .await
             }
-
-            image_data = http_resp.bytes().await?;
-        }
-
-        let format = image::guess_format(&image_data)
-            .wrap_err("无法从图片数据中猜测出图片格式，可能图片数据不完整或已损坏")?;
-
-        Ok((image_data, format))
+        })
+        .await
     }
 }
 
 pub fn create_api_client(app: &AppHandle, jar: &Arc<Jar>) -> ClientWithMiddleware {
     let builder = reqwest::ClientBuilder::new().cookie_provider(jar.clone());
 
-    let proxy_mode = app.get_config().read().proxy_mode.clone();
-    let builder = match proxy_mode {
-        ProxyMode::System => builder,
-        ProxyMode::NoProxy => builder.no_proxy(),
-        ProxyMode::Custom => {
-            let config = app.get_config();
-            let config = config.read();
-            let proxy_host = &config.proxy_host;
-            let proxy_port = &config.proxy_port;
-            let proxy_url = format!("http://{proxy_host}:{proxy_port}");
-
-            match reqwest::Proxy::all(&proxy_url).map_err(eyre::Report::from) {
-                Ok(proxy) => builder.proxy(proxy),
-                Err(err) => {
-                    let err_title = format!("`JmClient`设置代理`{proxy_url}`失败");
-                    let message = err.to_message();
-                    tracing::error!(err_title, message);
-                    builder
-                }
-            }
-        }
-    };
+    let builder = with_proxy(app, builder, "`JmClient`");
 
     let retry_policy = ExponentialBackoff::builder()
         .base(1) // 指数为1，保证重试间隔为1秒不变
         .jitter(Jitter::Bounded) // 重试间隔在1秒左右波动
         .build_with_total_retry_duration(Duration::from_secs(5)); // 重试总时长为5秒
 
+    // 自定义重试策略: 429绝对不透明重试(限流时继续打正是最危险的行为)，交给上层guard与重试逻辑
     reqwest_middleware::ClientBuilder::new(builder.build().unwrap())
-        .with(RetryTransientMiddleware::new_with_policy(retry_policy))
+        .with(RetryTransientMiddleware::new_with_policy_and_strategy(
+            retry_policy,
+            GuardedRetryStrategy,
+        ))
         .build()
 }
 
+/// 下载图片用的client: 不做任何透明重试(重试交给上层，带退避与guard统计)
 pub fn create_img_client(app: &AppHandle) -> ClientWithMiddleware {
     let builder = reqwest::ClientBuilder::new();
+    let builder = with_proxy(app, builder, "`JmClient`图片");
+    reqwest_middleware::ClientBuilder::new(builder.build().unwrap()).build()
+}
 
+/// 自定义漫画源下载图片用的client(带独立cookie jar，同样不做透明重试)
+pub fn create_source_img_client(app: &AppHandle, jar: &Arc<Jar>) -> ClientWithMiddleware {
+    let builder = reqwest::ClientBuilder::new().cookie_provider(jar.clone());
+    let builder = with_proxy(app, builder, "`SourceHttp`图片");
+    reqwest_middleware::ClientBuilder::new(builder.build().unwrap()).build()
+}
+
+/// 透明的瞬时错误重试策略: 5xx与408保留原5秒内重试，429一律不重试
+#[derive(Debug, Clone)]
+struct GuardedRetryStrategy;
+
+impl reqwest_retry::RetryableStrategy for GuardedRetryStrategy {
+    fn handle(&self, res: &reqwest_middleware::Result<reqwest::Response>) -> Option<reqwest_retry::Retryable> {
+        use reqwest_retry::Retryable;
+        match res {
+            Ok(resp) => match resp.status() {
+                StatusCode::TOO_MANY_REQUESTS => None,
+                StatusCode::REQUEST_TIMEOUT => Some(Retryable::Transient),
+                status if status.is_server_error() => Some(Retryable::Transient),
+                _ => None,
+            },
+            Err(err) => {
+                let reqwest_err = match err {
+                    reqwest_middleware::Error::Reqwest(err) => err,
+                    _ => return None,
+                };
+                if reqwest_err.is_timeout() || reqwest_err.is_connect() {
+                    Some(Retryable::Transient)
+                } else {
+                    None
+                }
+            }
+        }
+    }
+}
+
+fn with_proxy(app: &AppHandle, builder: reqwest::ClientBuilder, owner: &str) -> reqwest::ClientBuilder {
     let proxy_mode = app.get_config().read().proxy_mode.clone();
-    let builder = match proxy_mode {
+    match proxy_mode {
         ProxyMode::System => builder,
         ProxyMode::NoProxy => builder.no_proxy(),
         ProxyMode::Custom => {
@@ -652,20 +783,14 @@ pub fn create_img_client(app: &AppHandle) -> ClientWithMiddleware {
             match reqwest::Proxy::all(&proxy_url).map_err(eyre::Report::from) {
                 Ok(proxy) => builder.proxy(proxy),
                 Err(err) => {
-                    let err_title = format!("`DownloadManager`设置代理`{proxy_url}`失败");
+                    let err_title = format!("{owner}设置代理`{proxy_url}`失败");
                     let message = err.to_message();
                     tracing::error!(err_title, message);
                     builder
                 }
             }
         }
-    };
-
-    let retry_policy = ExponentialBackoff::builder().build_with_max_retries(2);
-
-    reqwest_middleware::ClientBuilder::new(builder.build().unwrap())
-        .with(RetryTransientMiddleware::new_with_policy(retry_policy))
-        .build()
+    }
 }
 
 fn decrypt_data(ts: u64, data: &str) -> eyre::Result<String> {

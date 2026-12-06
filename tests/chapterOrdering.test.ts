@@ -5,6 +5,7 @@ import {
   isAbnormalChapterTitle,
   isFilterReliable,
   isNormalChapterTitle,
+  isVolumeChapterTitle,
   orderChapters,
   parseChapterNumber,
 } from '../src/panes/ChapterPane/chapterOrdering.ts'
@@ -54,6 +55,35 @@ test('抓编号: 抓不到的返回null', () => {
 test('抓编号: 词边界不误命中单词内部', () => {
   assert.equal(parseChapterNumber('Peach'), null)
   assert.equal(parseChapterNumber('Shopping 2'), null)
+})
+
+test('抓编号: 单行本样式(第N卷/Vol.N/卷N/单行本N)', () => {
+  assert.equal(parseChapterNumber('第01卷'), 1)
+  assert.equal(parseChapterNumber('第十二卷'), 12)
+  assert.equal(parseChapterNumber('第 1.5 卷'), 1.5)
+  assert.equal(parseChapterNumber('05卷'), 5)
+  assert.equal(parseChapterNumber('卷4'), 4)
+  assert.equal(parseChapterNumber('Vol.2'), 2)
+  assert.equal(parseChapterNumber('Volume 3'), 3)
+  assert.equal(parseChapterNumber('单行本5'), 5)
+  assert.equal(parseChapterNumber('第1捲'), 1)
+  assert.equal(parseChapterNumber('第2巻'), 2)
+})
+
+test('单行本分类: 卷/Vol/单行本 算单行本，话不算', () => {
+  assert.equal(isVolumeChapterTitle('第01卷'), true)
+  assert.equal(isVolumeChapterTitle('第十二卷'), true)
+  assert.equal(isVolumeChapterTitle('05卷'), true)
+  assert.equal(isVolumeChapterTitle('卷4'), true)
+  assert.equal(isVolumeChapterTitle('Vol.2'), true)
+  assert.equal(isVolumeChapterTitle('Volume 3'), true)
+  assert.equal(isVolumeChapterTitle('單行本'), true)
+  assert.equal(isVolumeChapterTitle('单行本5'), true)
+  assert.equal(isVolumeChapterTitle('第10話'), false)
+  assert.equal(isVolumeChapterTitle('Ch.5'), false)
+  assert.equal(isVolumeChapterTitle('[001] 开端'), false)
+  // 话标题里带"卷/捲"字但不带编号的不误判成单行本
+  assert.equal(isVolumeChapterTitle('第5話 捲土重來'), false)
 })
 
 test('非正常章节关键词', () => {
@@ -132,5 +162,39 @@ test('排序+过滤组合: 新到旧且隐藏杂篇', () => {
   assert.deepEqual(
     orderChapters(chapters, 'numberDesc', true).map((c) => c.chapterId),
     [3, 2, 1],
+  )
+})
+
+test('类型过滤: 全部/只看话/只看单行本', () => {
+  const chapters = [
+    chapter('第1話', 1),
+    chapter('第1卷', 51),
+    chapter('第2話', 2),
+    chapter('第2卷', 52),
+    chapter('公告', 99),
+  ]
+  // 类型过滤与「只看正常章节」叠加
+  assert.deepEqual(
+    orderChapters(chapters, 'site', true, 'episode').map((c) => c.chapterId),
+    [1, 2],
+  )
+  assert.deepEqual(
+    orderChapters(chapters, 'site', true, 'volume').map((c) => c.chapterId),
+    [51, 52],
+  )
+  // all 保持原顺序(与默认行为一致)
+  assert.deepEqual(
+    orderChapters(chapters, 'site', true, 'all').map((c) => c.chapterId),
+    [1, 51, 2, 52],
+  )
+  // 类型+编号排序组合: 单行本从新到旧
+  assert.deepEqual(
+    orderChapters(chapters, 'numberDesc', true, 'volume').map((c) => c.chapterId),
+    [52, 51],
+  )
+  // 关闭正常过滤时只按类型过滤(公告也是话类型，会留下)
+  assert.deepEqual(
+    orderChapters(chapters, 'site', false, 'episode').map((c) => c.chapterId),
+    [1, 2, 99],
   )
 })

@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Comic, commands } from '../../../bindings.ts'
 import { useStore } from '../../../store.ts'
-import { PhFilePdf, PhFileZip, PhFolderOpen } from '@phosphor-icons/vue'
+import { PhFilePdf, PhFileZip, PhFolderOpen, PhTrash } from '@phosphor-icons/vue'
 import { NCheckbox } from 'naive-ui'
 import IconButton from '../../../components/IconButton.vue'
 import { useSourceCover } from '../../../source/useSourceCover.ts'
@@ -73,6 +73,12 @@ async function showComicDownloadDirInFileManager() {
     console.error(result.error)
   }
 }
+
+/** 请求删除这本漫画: 暂存到store并打开删除确认框 */
+function requestDelete() {
+  store.comicPendingDelete = props.comic
+  store.comicDeleteConfirmShowing = true
+}
 </script>
 
 <template>
@@ -113,6 +119,10 @@ async function showComicDownloadDirInFileManager() {
 
         <IconButton :title="t('downloaded.exportedPdf')" @click="exportPdf">
           <PhFilePdf :size="24" />
+        </IconButton>
+
+        <IconButton :title="t('downloaded.deleteComic')" class="text-red-5!" @click="requestDelete">
+          <PhTrash :size="24" />
         </IconButton>
       </div>
     </div>

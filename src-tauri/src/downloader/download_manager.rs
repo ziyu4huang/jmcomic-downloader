@@ -27,6 +27,8 @@ pub struct DownloadManager {
     pub app: AppHandle,
     pub chapter_sem: Arc<Semaphore>,
     pub img_sem: Arc<Semaphore>,
+    /// 每个来源的章节并发信号量(key→(上限, 信号量))，上限与配置不一致时就地重建(改配置对新任务立即生效)
+    pub source_chapter_sems: RwLock<HashMap<String, (usize, Arc<Semaphore>)>>,
     pub byte_per_sec: Arc<AtomicU64>,
     pub download_tasks: RwLock<HashMap<i64, Arc<DownloadTask>>>,
 }
@@ -43,6 +45,7 @@ impl DownloadManager {
             app: app.clone(),
             chapter_sem: Arc::new(Semaphore::new(chapter_concurrency)),
             img_sem: Arc::new(Semaphore::new(img_concurrency)),
+            source_chapter_sems: RwLock::new(HashMap::new()),
             byte_per_sec: Arc::new(AtomicU64::new(0)),
             download_tasks: RwLock::new(HashMap::new()),
         };
@@ -53,6 +56,26 @@ impl DownloadManager {
         ));
 
         manager
+    }
+
+    /// 指定来源的章节并发信号量(同一来源共享，不同来源互不影响)
+    /// 配置里的上限变了就就地换新信号量: 对新任务立即生效，旧permit持有者下载完自然释放
+    pub fn source_chapter_sem(&self, source_key: &str) -> Arc<Semaphore> {
+        // 上限至少为1，防止配置成0后任务永远拿不到permit
+        let limit = {
+            let config = self.app.state::<RwLock<Config>>();
+            let config = config.read();
+            config.source_chapter_concurrency.max(1)
+        };
+        let mut sems = self.source_chapter_sems.write();
+        match sems.get(source_key) {
+            Some((stored_limit, sem)) if *stored_limit == limit => sem.clone(),
+            _ => {
+                let sem = Arc::new(Semaphore::new(limit));
+                sems.insert(source_key.to_string(), (limit, sem.clone()));
+                sem
+            }
+        }
     }
 
     #[instrument(
@@ -221,8 +244,26 @@ impl DownloadManager {
         let Some(task) = tasks.get(&chapter_id) else {
             return Err(eyre!("未找到章节ID为`{chapter_id}`的下载任务"));
         };
+        // 恢复时重置自动重试的计数(等于给这次人工重试重新计次)
+        task.attempt.store(0, std::sync::atomic::Ordering::Relaxed);
+        *task.retry_at.lock() = None;
         task.set_state(DownloadTaskState::Pending);
         Ok(())
+    }
+
+    /// 批量恢复失败的下载任务(重置尝试次数并转回Pending)，返回恢复的任务数
+    pub fn retry_failed_download_tasks(&self) -> usize {
+        let tasks = self.download_tasks.read();
+        let mut resumed = 0usize;
+        for task in tasks.values() {
+            if *task.state_sender.borrow() == DownloadTaskState::Failed {
+                task.attempt.store(0, std::sync::atomic::Ordering::Relaxed);
+                *task.retry_at.lock() = None;
+                task.set_state(DownloadTaskState::Pending);
+                resumed += 1;
+            }
+        }
+        resumed
     }
 
     #[instrument(level = "error", skip_all, fields(chapter_id = chapter_id))]

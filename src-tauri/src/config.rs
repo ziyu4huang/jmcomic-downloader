@@ -6,11 +6,11 @@ use specta::Type;
 use tauri::{AppHandle, Manager};
 
 // 2026-12-05实测可用的线路，`www.cdnutc.cc`当时频繁返回500，所以排在最后
-const API_DOMAIN_1: &str = "www.cdnhth.net";
-const API_DOMAIN_2: &str = "www.cdngwc.net";
-const API_DOMAIN_3: &str = "www.cdnbea.net";
-const API_DOMAIN_4: &str = "www.cdngwc.club";
-const API_DOMAIN_5: &str = "www.cdnutc.cc";
+pub(crate) const API_DOMAIN_1: &str = "www.cdnhth.net";
+pub(crate) const API_DOMAIN_2: &str = "www.cdngwc.net";
+pub(crate) const API_DOMAIN_3: &str = "www.cdnbea.net";
+pub(crate) const API_DOMAIN_4: &str = "www.cdngwc.club";
+pub(crate) const API_DOMAIN_5: &str = "www.cdnutc.cc";
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -27,8 +27,22 @@ pub struct Config {
     pub enable_file_logger: bool,
     pub chapter_concurrency: usize,
     pub chapter_download_interval_sec: u64,
+    /// 同一来源的章节并发上限(不同来源互不影响)，改完立即生效
+    pub source_chapter_concurrency: usize,
     pub img_concurrency: usize,
     pub img_download_interval_sec: u64,
+    /// 同一来源的页面/接口请求最小间隔(毫秒)，0为不限制
+    pub source_page_interval_ms: u64,
+    /// 同一来源的图片请求最小间隔(毫秒)，0为不限制
+    pub source_img_interval_ms: u64,
+    /// 图片下载失败时的自动重试次数
+    pub img_max_retries: u32,
+    /// 章节下载失败时的自动重试次数
+    pub chapter_max_retries: u32,
+    /// 下载保护总开关(节拍+熔断+自动降速)，出问题时可关掉排查
+    pub enable_source_guard: bool,
+    /// JM线路失效时自动换线(只在内置线路间轮换，换线后可能需要重新登录)
+    pub auto_switch_api_domain: bool,
     pub download_all_favorites_interval_sec: u64,
     pub update_downloaded_comics_interval_sec: u64,
     pub api_domain_mode: ApiDomainMode,
@@ -124,8 +138,15 @@ impl Config {
             enable_file_logger: true,
             chapter_concurrency: 3,
             chapter_download_interval_sec: 0,
+            source_chapter_concurrency: 1,
             img_concurrency: 20,
             img_download_interval_sec: 0,
+            source_page_interval_ms: 1000,
+            source_img_interval_ms: 100,
+            img_max_retries: 3,
+            chapter_max_retries: 3,
+            enable_source_guard: true,
+            auto_switch_api_domain: true,
             download_all_favorites_interval_sec: 0,
             update_downloaded_comics_interval_sec: 0,
             api_domain_mode: ApiDomainMode::Domain2,

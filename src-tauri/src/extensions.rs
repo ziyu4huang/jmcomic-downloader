@@ -72,6 +72,7 @@ pub trait AppHandleExt {
     fn get_config(&self) -> State<'_, RwLock<Config>>;
     fn get_jm_client(&self) -> State<'_, JmClient>;
     fn get_download_manager(&self) -> State<'_, DownloadManager>;
+    fn get_source_guard(&self) -> State<'_, std::sync::Arc<crate::guard::SourceGuard>>;
     fn get_export_lock(&self) -> State<'_, ComicExportLock>;
     fn get_pending_ui(&self) -> State<'_, std::sync::Arc<PendingUiRequests>>;
 }
@@ -85,6 +86,9 @@ impl AppHandleExt for tauri::AppHandle {
     }
     fn get_download_manager(&self) -> State<'_, DownloadManager> {
         self.state::<DownloadManager>()
+    }
+    fn get_source_guard(&self) -> State<'_, std::sync::Arc<crate::guard::SourceGuard>> {
+        self.state::<std::sync::Arc<crate::guard::SourceGuard>>()
     }
     fn get_export_lock(&self) -> State<'_, ComicExportLock> {
         self.state::<ComicExportLock>()

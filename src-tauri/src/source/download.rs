@@ -3,7 +3,6 @@ use std::time::Duration;
 
 use base64::{engine::general_purpose, Engine as _};
 use bytes::Bytes;
-use eyre::{eyre, WrapErr};
 use image::ImageFormat;
 use reqwest::StatusCode;
 use tauri::{AppHandle, Manager};
@@ -13,6 +12,8 @@ use super::{
     http::{SourceHttp, DEFAULT_USER_AGENT, IMAGES_CLIENT_KEY},
     types::{SourceImage, SourcePage},
 };
+use crate::extensions::AppHandleExt;
+use crate::guard::{GateError, Lane};
 
 /// 自定义漫画源的章节下载信息
 /// 图片链接由前端的extractor解析完毕后传给后端，后端不需要知道来源站点的任何细节
@@ -48,68 +49,34 @@ fn merge_headers(
     merged
 }
 
-/// 下载一张图片(封面或章节中的一页)
+/// 下载一张图片(封面或章节中的一页)，经guard按来源限速并分类错误
 #[instrument(level = "error", skip_all, fields(url = url))]
 pub async fn fetch_img(
     app: &AppHandle,
+    source_key: &str,
     url: &str,
     headers: &HashMap<String, String>,
-) -> eyre::Result<(Bytes, ImageFormat)> {
+) -> Result<(Bytes, ImageFormat), crate::image_fetch::FetchError> {
     // 所有图片下载共用一个client，代理设置变化时会自动重建
     let client = app.state::<SourceHttp>().get_client(app, IMAGES_CLIENT_KEY);
+    let source_guard = app.get_source_guard().inner().clone();
+    source_guard.refresh_config(&app.get_config().read());
 
     // 不加超时的话，来源站点卡住时任务会一直停在下载第一张图
     const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
-    let build_request = |url: &str| {
-        let mut request = client.get(url).timeout(REQUEST_TIMEOUT);
-        for (key, value) in headers {
-            request = request.header(key.as_str(), value.as_str());
-        }
-        request
-    };
-
-    let http_resp = build_request(url)
-        .send()
-        .await
-        .wrap_err(format!("下载图片`{url}`失败"))?;
-
-    let status = http_resp.status();
-    if status != StatusCode::OK {
-        let text = http_resp.text().await.unwrap_or_default();
-        let text: String = text.chars().take(200).collect();
-        return Err(eyre!(
-            "下载图片`{url}`失败，预料之外的状态码({status}): {text}"
-        ));
-    }
-
-    let mut img_data = http_resp
-        .bytes()
-        .await
-        .wrap_err(format!("读取图片`{url}`失败"))?;
-
-    if img_data.is_empty() {
-        // 图片内容为空，多半是来源站点的缓存失效了，带上时间戳再请求一次以避开缓存
-        let ts = crate::source::ids::current_unix_millis().unwrap_or_default();
-        let separator = if url.contains('?') { '&' } else { '?' };
-        let retry_url = format!("{url}{separator}ts={ts}");
-        let retry_resp = build_request(&retry_url).send().await;
-        match retry_resp {
-            Ok(retry_resp) if retry_resp.status() == StatusCode::OK => {
-                if let Ok(bytes) = retry_resp.bytes().await {
-                    if !bytes.is_empty() {
-                        img_data = bytes;
-                    }
-                }
+    let merged_headers = headers.clone();
+    crate::image_fetch::fetch_image(&source_guard, source_key, url, move |url| {
+        let client = client.clone();
+        let merged_headers = merged_headers.clone();
+        async move {
+            let mut request = client.get(&url).timeout(REQUEST_TIMEOUT);
+            for (key, value) in &merged_headers {
+                request = request.header(key.as_str(), value.as_str());
             }
-            _ => {}
+            request.send().await
         }
-    }
-
-    let format = image::guess_format(&img_data).wrap_err(format!(
-        "无法从图片`{url}`的数据中猜测出图片格式，可能图片数据不完整或已损坏"
-    ))?;
-
-    Ok((img_data, format))
+    })
+    .await
 }
 
 /// 图片格式对应的mime类型
@@ -132,6 +99,17 @@ pub async fn fetch_img_data_url(
     source_id: &str,
     image: &SourceImage,
 ) -> Option<String> {
+    // 界面封面也要守节拍与熔断；站点冷却中时干脆不下载(封面显示失败不影响使用)
+    let source_guard = app.get_source_guard().inner().clone();
+    source_guard.refresh_config(&app.get_config().read());
+    let request_token = match source_guard.clone().acquire(source_id, Lane::Image).await {
+        Ok(request_token) => request_token,
+        Err(GateError::CoolingDown { .. }) => {
+            tracing::warn!(err_title = "站点冷却中，跳过界面封面下载", message = format!("source_id={source_id}"));
+            return None;
+        }
+    };
+
     let client = app.state::<SourceHttp>().get_client(app, source_id);
     let mut request = client.get(&image.url);
     for (key, value) in merge_headers(&HashMap::new(), &image.headers) {
@@ -141,6 +119,10 @@ pub async fn fetch_img_data_url(
     let http_resp = match request.send().await {
         Ok(http_resp) => http_resp,
         Err(err) => {
+            request_token.fail(&crate::guard::classify::SiteError::network(format!(
+                "下载界面用的图片`{}`失败: {err}",
+                image.url
+            )));
             tracing::warn!(
                 err_title = "下载界面用的图片失败",
                 message = err.to_string()
@@ -151,6 +133,10 @@ pub async fn fetch_img_data_url(
 
     let status = http_resp.status();
     if status != StatusCode::OK {
+        let cf_mitigated = http_resp.headers().contains_key("cf-mitigated");
+        let text = http_resp.text().await.unwrap_or_default();
+        let site_error = crate::guard::classify::SiteError::for_image(status.as_u16(), None, cf_mitigated, &text);
+        request_token.fail(&site_error);
         tracing::warn!(
             err_title = "下载界面用的图片失败",
             message = format!("预料之外的状态码({status})")
@@ -161,6 +147,10 @@ pub async fn fetch_img_data_url(
     let img_data = match http_resp.bytes().await {
         Ok(img_data) => img_data,
         Err(err) => {
+            request_token.fail(&crate::guard::classify::SiteError::network(format!(
+                "读取界面用的图片`{}`失败: {err}",
+                image.url
+            )));
             tracing::warn!(
                 err_title = "读取界面用的图片失败",
                 message = err.to_string()
@@ -172,10 +162,15 @@ pub async fn fetch_img_data_url(
     let format = match image::guess_format(&img_data) {
         Ok(format) => format,
         Err(_) => {
+            request_token.fail(&crate::guard::classify::SiteError::bad_response(format!(
+                "无法猜测界面用图片`{}`的格式，可能图片数据不完整或已损坏",
+                image.url
+            )));
             tracing::warn!(err_title = "无法猜测界面用图片的格式，可能图片数据不完整或已损坏");
             return None;
         }
     };
+    request_token.succeed();
     let Some(mime_type) = image_mime_type(format) else {
         tracing::warn!(
             err_title = "界面用的图片格式不受支持",

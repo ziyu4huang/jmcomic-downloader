@@ -1,10 +1,11 @@
 <script setup lang="tsx">
 import { ProgressData } from '../../../types.ts'
-import { ref, watchEffect, computed, nextTick, useTemplateRef, defineComponent, PropType } from 'vue'
+import { ref, watchEffect, computed, nextTick, useTemplateRef, defineComponent, PropType, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { PartialSelectionOptions, SelectionArea, SelectionEvent } from '@viselect/vue'
 import { commands } from '../../../bindings.ts'
-import { DropdownOption, NDropdown, NIcon, NProgress, ProgressProps, useMessage } from 'naive-ui'
+import type { SourceHealthSnapshot } from '../../../bindings.ts'
+import { NButton, DropdownOption, NDropdown, NIcon, NProgress, ProgressProps, useMessage } from 'naive-ui'
 import { useStore } from '../../../store.ts'
 import { useSourceStore } from '../../../source/sourceStore.ts'
 import {
@@ -39,6 +40,24 @@ const uncompletedProgresses = computed<[number, ProgressData][]>(() =>
     .filter(([, { state }]) => state !== 'Completed')
     .sort((a, b) => b[1].totalImgCount - a[1].totalImgCount),
 )
+
+// 下载健康(每5秒轮询一次): 有站点在冷却/降速时提示，并提供「重试失败任务」
+const sourceHealth = ref<SourceHealthSnapshot[]>([])
+const healthTimer = window.setInterval(async () => {
+  sourceHealth.value = await commands.getDownloadHealth()
+}, 5000)
+onBeforeUnmount(() => window.clearInterval(healthTimer))
+const unhealthySources = computed(() => sourceHealth.value.filter((h) => h.status !== 'closed' || h.slowLevel > 0))
+const failedCount = computed(() => Array.from(store.progresses.values()).filter((p) => p.state === 'Failed').length)
+
+async function retryFailed() {
+  const result = await commands.retryFailedDownloadTasks()
+  if (result.status === 'error') {
+    message.error(`${result.error.err_title}: ${result.error.message}`)
+    return
+  }
+  message.success(t('progresses.retryFailedDone', { count: result.data }))
+}
 
 watchEffect(() => {
   // 只保留未完成的章节id
@@ -306,7 +325,16 @@ const UncompletedProgress = defineComponent({
 <template>
   <div class="uncompleted-progresses-selection-container h-full flex flex-col px-2" @contextmenu="showDropdown">
     <SelectionArea ref="selectionAreaRef" :options="selectionOptions" @move="updateSelectedIds" @start="unselectAll" />
-    <span class="ml-auto select-none">{{ t('progresses.hintDblclick') }}</span>
+    <div class="flex items-center gap-2 select-none">
+      <span v-for="h in unhealthySources" :key="h.sourceKey" class="text-xs text-orange">
+        {{ t('progresses.sourceUnhealthy', { source: h.sourceKey, status: t(`progresses.health.${h.status}`) })
+        }}{{ h.slowLevel > 0 ? t('progresses.slowSuffix', { level: h.slowLevel }) : '' }}
+      </span>
+      <n-button v-if="failedCount > 0" class="ml-auto" size="tiny" type="warning" secondary @click="retryFailed">
+        {{ t('progresses.retryFailed', { count: failedCount }) }}
+      </n-button>
+      <span v-if="failedCount === 0" class="ml-auto select-none">{{ t('progresses.hintDblclick') }}</span>
+    </div>
     <div class="h-full select-none">
       <UncompletedProgress
         ref="selectableRefs"

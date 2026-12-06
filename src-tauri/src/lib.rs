@@ -17,12 +17,15 @@ use crate::source::commands::*;
 use crate::source::http::SourceHttp;
 
 mod commands;
+mod comic_delete;
 mod config;
 mod downloader;
 mod errors;
 mod events;
 mod export;
 mod extensions;
+mod guard;
+mod image_fetch;
 mod jm_client;
 mod local_api;
 mod log_hub;
@@ -58,6 +61,9 @@ pub fn run() {
             pause_download_task,
             resume_download_task,
             delete_download_task,
+            delete_downloaded_comic,
+            retry_failed_download_tasks,
+            get_download_health,
             download_comic,
             download_all_favorites,
             update_downloaded_comics,
@@ -150,6 +156,9 @@ pub fn run() {
 
             let download_manager = DownloadManager::new(app.handle());
             app.manage(download_manager);
+
+            // 下载保护(guard): 每来源的熔断/降速/节拍，防止被站点当机器人拦截
+            app.manage(std::sync::Arc::new(guard::SourceGuard::new()));
 
             let export_lock = ComicExportLock::new();
             app.manage(export_lock);

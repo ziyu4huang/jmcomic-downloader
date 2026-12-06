@@ -4,7 +4,7 @@ import { computed, defineComponent, nextTick, PropType, ref, watch, watchEffect,
 import { useI18n } from 'vue-i18n'
 import { ChapterInfo, commands, DownloadTaskState } from '../../../bindings.ts'
 import { useStore } from '../../../store.ts'
-import { DropdownOption, NButton, NCheckbox, NDropdown, NIcon, NPopover, NRadioButton, NRadioGroup, NSelect } from 'naive-ui'
+import { DropdownOption, NButton, NCheckbox, NDropdown, NEmpty, NIcon, NPopover, NRadioButton, NRadioGroup, NSelect } from 'naive-ui'
 import type { SelectOption } from 'naive-ui'
 import { ChapterPaneMode } from '../ChapterPane.vue'
 import { PhPalette } from '@phosphor-icons/vue'
@@ -30,7 +30,8 @@ const selectionOptions: PartialSelectionOptions = {
 
 const chapterInfos = computed<ChapterInfo[]>(() => store.pickedComic?.chapterInfos ?? [])
 // 章节排序/过滤(与下载面板共用同一份设置)，导出顺序与列表显示顺序一致
-const { sortMode, filterAbnormal, visibleChapters, abnormalCount, filterReliable } = useChapterOrdering(chapterInfos)
+const { sortMode, filterAbnormal, chapterType, visibleChapters, abnormalCount, episodeCount, volumeCount, filterReliable } =
+  useChapterOrdering(chapterInfos)
 const sortOptions = computed<SelectOption[]>(() =>
   CHAPTER_SORT_MODES.map((mode) => ({ label: t(`chapter.sort.${mode}`), value: mode })),
 )
@@ -296,6 +297,16 @@ const ChapterCheckbox = defineComponent({
         }}
       </span>
       <span v-if="!filterReliable" class="text-xs text-gray select-none">{{ t('chapter.sortRuleUnclear') }}</span>
+      <!-- 类型切换(与下载面板共用设置): 单行本(第N卷)与连载话(第N話)混排的漫画才显示 -->
+      <n-radio-group
+        v-if="volumeCount > 0"
+        v-model:value="chapterType"
+        size="small"
+        :aria-label="t('chapter.type.label')">
+        <n-radio-button value="all">{{ t('chapter.type.all') }}({{ chapterInfos.length }})</n-radio-button>
+        <n-radio-button value="episode">{{ t('chapter.type.episode') }}({{ episodeCount }})</n-radio-button>
+        <n-radio-button value="volume">{{ t('chapter.type.volume') }}({{ volumeCount }})</n-radio-button>
+      </n-radio-group>
       <n-popover placement="bottom" trigger="hover" raw>
         <template #trigger>
           <n-icon class="ml-1 cursor-help" size="22"><PhPalette /></n-icon>
@@ -325,7 +336,9 @@ const ChapterCheckbox = defineComponent({
     <div
       class="chapter-export-pane-selection-container box-border p-2 overflow-auto h-full"
       @contextmenu="showDropdown">
-      <div class="grid grid-cols-3 gap-1.5 w-full">
+      <!-- 类型过滤后没有章节时给个说明，避免看起来像加载失败 -->
+      <n-empty v-if="visibleChapters.length === 0" class="mt-8" :description="t('chapter.typeEmpty')" />
+      <div v-else class="grid grid-cols-3 gap-1.5 w-full">
         <ChapterCheckbox v-for="chapter in visibleChapters" :key="chapter.chapterId" :chapter="chapter" />
       </div>
     </div>

@@ -13,10 +13,13 @@ import { useSourceStore } from '../source/sourceStore.ts'
 import { openDialogs, setDialogShowing } from './dialogRegistry.ts'
 import {
   CHAPTER_SORT_MODES,
+  CHAPTER_TYPE_FILTERS,
   chapterOrderingState,
   isNormalChapterTitle,
+  isVolumeChapterTitle,
   orderChapters,
   type ChapterSortMode,
+  type ChapterTypeFilter,
 } from '../panes/ChapterPane/chapterOrdering.ts'
 
 /** agentBridge执行成功时回传的结果(type alias才能赋给`JsonValue`) */
@@ -133,6 +136,13 @@ async function handleAction(action: string, args: unknown): Promise<JsonValue> {
         }
         ordering.filterAbnormal.value = filterValue
       }
+      const typeValue = parsed['chapterType']
+      if (typeValue !== undefined) {
+        if (typeof typeValue !== 'string' || !CHAPTER_TYPE_FILTERS.includes(typeValue as ChapterTypeFilter)) {
+          throw new Error(`未知的章节类型: ${String(typeValue)}(可选: ${CHAPTER_TYPE_FILTERS.join('/')})`)
+        }
+        ordering.chapterType.value = typeValue as ChapterTypeFilter
+      }
       const store = useStore()
       return chapterOrderingSnapshot(store.pickedComic?.chapterInfos ?? [])
     }
@@ -160,6 +170,33 @@ async function handleAction(action: string, args: unknown): Promise<JsonValue> {
         totalChapters: comic.chapterInfos.length,
       }
     }
+    case 'requestDeleteComic': {
+      // 打开「删除漫画」确认框(等价于点库存卡片的删除按钮)，comicId省略时取第一本
+      const store = useStore()
+      // 库存清单是打开库存分页时才加载的；自动化工具可能没开过这个分页，为空就先拉一次
+      if (store.downloadedComics.length === 0) {
+        store.downloadedComics = await commands.getDownloadedComics()
+      }
+      const comicId = parsed['comicId']
+      const comic = store.downloadedComics.find(
+        (candidate) => comicId === undefined || candidate.id === comicId,
+      )
+      if (comic === undefined) {
+        throw new Error(
+          comicId === undefined ? '本地库存为空，没有可删除的漫画' : `本地库存中找不到ID为${String(comicId)}的漫画`,
+        )
+      }
+      store.comicPendingDelete = comic
+      store.comicDeleteConfirmShowing = true
+      // defineModel的值要等父组件重渲染才同步回来，等一个tick再回报对话框状态
+      await nextTick()
+      return {
+        comicId: comic.id,
+        name: comic.name,
+        totalChapters: comic.chapterInfos.length,
+        openDialogs: openDialogs(),
+      }
+    }
     default:
       throw new Error(`未知的action: ${action}`)
   }
@@ -168,11 +205,19 @@ async function handleAction(action: string, args: unknown): Promise<JsonValue> {
 /** 章节排序/过滤的当前状态快照(getUiState与setChapterOrdering的返回都用它) */
 function chapterOrderingSnapshot(chapterInfos: { chapterTitle: string }[]): JsonValue {
   const ordering = chapterOrderingState()
-  const visible = orderChapters(chapterInfos as ChapterInfo[], ordering.sortMode.value, ordering.filterAbnormal.value)
+  const visible = orderChapters(
+    chapterInfos as ChapterInfo[],
+    ordering.sortMode.value,
+    ordering.filterAbnormal.value,
+    ordering.chapterType.value,
+  )
   return {
     sortMode: ordering.sortMode.value,
     filterAbnormal: ordering.filterAbnormal.value,
+    chapterType: ordering.chapterType.value,
     totalCount: chapterInfos.length,
+    episodeCount: chapterInfos.filter((chapter) => !isVolumeChapterTitle(chapter.chapterTitle)).length,
+    volumeCount: chapterInfos.filter((chapter) => isVolumeChapterTitle(chapter.chapterTitle)).length,
     visibleCount: visible.length,
     abnormalCount: chapterInfos.filter((chapter) => !isNormalChapterTitle(chapter.chapterTitle)).length,
   }

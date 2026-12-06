@@ -7,6 +7,12 @@ use std::{
     time::Duration,
 };
 
+/// 图片自动重试的退避: 第1次2秒，之后翻倍，上限60秒
+fn image_retry_backoff(attempt: u32) -> Duration {
+    let exponent = attempt.saturating_sub(1).min(5);
+    Duration::from_secs(2_u64.saturating_pow(exponent).min(60))
+}
+
 use bytes::Bytes;
 use eyre::WrapErr;
 use image::codecs::png;
@@ -132,22 +138,61 @@ impl DownloadImgTask {
 
         tracing::trace!("开始下载图片");
 
-        // 自定义漫画源的图片需要带上extractor提供的请求头
-        let fetch_result = match &self.download_task.resolved {
-            None => self.app.get_jm_client().get_img_data_and_format(url).await,
-            Some(resolved) => {
-                let headers = resolved.merge_headers(&self.headers);
-                source_download::fetch_img(&self.app, url, &headers).await
-            }
+        // 图片级自动重试: 限流/服务器错误/网络问题退避后重试；站点冷却时耐心等待且不计次数
+        // (NotFound/被拒/挑战页重试也没用，直接交给章节级处理)
+        let max_retries = self.app.get_config().read().img_max_retries.max(1);
+        let retriable = |err: &crate::image_fetch::FetchError| {
+            matches!(
+                err.kind,
+                Some(
+                    crate::guard::classify::ErrorKind::RateLimited
+                        | crate::guard::classify::ErrorKind::ServerError
+                        | crate::guard::classify::ErrorKind::Network
+                        | crate::guard::classify::ErrorKind::BadResponse
+                )
+            )
         };
-
-        let (img_data, format) = match fetch_result {
-            Ok(data) => data,
-            Err(err) => {
-                let err_title = "下载图片失败";
-                let message = err.to_message();
-                tracing::error!(err_title, message);
-                return;
+        let mut attempt = 0u32;
+        let (img_data, format) = loop {
+            let fetch_result = match &self.download_task.resolved {
+                None => self.app.get_jm_client().get_img_data_and_format(url).await,
+                Some(resolved) => {
+                    let headers = resolved.merge_headers(&self.headers);
+                    let source_key = crate::guard::source_key(&self.download_task.comic);
+                    source_download::fetch_img(&self.app, &source_key, url, &headers).await
+                }
+            };
+            match fetch_result {
+                Ok(data) => break data,
+                Err(err) => {
+                    // 站点冷却中: 等到冷却结束再试，不算尝试次数
+                    if let Some(retry_at) = err.retry_at {
+                        let wait = retry_at
+                            .duration_since(std::time::Instant::now())
+                            .min(Duration::from_secs(30 * 60))
+                            + Duration::from_secs(1);
+                        tracing::info!(
+                            err_title = "站点冷却中，图片任务等待恢复",
+                            message = format!("`{url}`: {err}，约{}秒后继续", wait.as_secs())
+                        );
+                        sleep(wait).await;
+                        continue;
+                    }
+                    attempt += 1;
+                    if retriable(&err) && attempt <= max_retries {
+                        let backoff = image_retry_backoff(attempt);
+                        tracing::warn!(
+                            err_title = "图片下载失败，稍后自动重试",
+                            message = format!("`{url}`第{attempt}次失败: {err}，{}秒后重试(还可重试{}次)", backoff.as_secs(), max_retries - attempt)
+                        );
+                        sleep(backoff).await;
+                        continue;
+                    }
+                    let err_title = "下载图片失败";
+                    let message = err.to_string();
+                    tracing::error!(err_title, message);
+                    return;
+                }
             }
         };
         let img_data_len = img_data.len() as u64;

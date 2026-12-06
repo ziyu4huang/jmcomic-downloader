@@ -2,7 +2,7 @@
 import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useStore } from '../../../store.ts'
-import { NInput, NInputGroup, NInputGroupLabel, NInputNumber, NRadioButton, NRadioGroup, useMessage } from 'naive-ui'
+import { NCheckbox, NInput, NInputGroup, NInputGroupLabel, NInputNumber, NRadioButton, NRadioGroup, useMessage } from 'naive-ui'
 
 const { t } = useI18n()
 
@@ -43,6 +43,68 @@ watch([() => store.config?.apiDomainMode, () => store.config?.customApiDomain], 
             :parse="(x: string) => Number(x)" />
           <n-input-group-label size="small">{{ t('settings.network.seconds') }}</n-input-group-label>
         </n-input-group>
+      </div>
+      <div class="flex gap-1 items-center">
+        <n-input-group class="w-35%">
+          <n-input-group-label size="small">{{ t('settings.network.sourceChapterConcurrency') }}</n-input-group-label>
+          <n-input-number
+            class="w-full"
+            v-model:value="store.config.sourceChapterConcurrency"
+            size="small"
+            :min="1"
+            :parse="(x: string) => Number(x)" />
+        </n-input-group>
+        <span class="text-xs text-gray">{{ t('settings.network.sourceChapterConcurrencyHint') }}</span>
+      </div>
+      <div class="flex gap-1">
+        <n-input-group class="w-35%">
+          <n-input-group-label size="small">{{ t('settings.network.sourcePageInterval') }}</n-input-group-label>
+          <n-input-number
+            class="w-full"
+            v-model:value="store.config.sourcePageIntervalMs"
+            size="small"
+            :min="0"
+            :parse="(x: string) => Number(x)" />
+          <n-input-group-label size="small">{{ t('settings.network.ms') }}</n-input-group-label>
+        </n-input-group>
+        <n-input-group class="w-65%">
+          <n-input-group-label size="small">{{ t('settings.network.sourceImgInterval') }}</n-input-group-label>
+          <n-input-number
+            class="w-full"
+            v-model:value="store.config.sourceImgIntervalMs"
+            size="small"
+            :min="0"
+            :parse="(x: string) => Number(x)" />
+          <n-input-group-label size="small">{{ t('settings.network.ms') }}</n-input-group-label>
+        </n-input-group>
+      </div>
+      <div class="flex gap-1">
+        <n-input-group class="w-35%">
+          <n-input-group-label size="small">{{ t('settings.network.imgMaxRetries') }}</n-input-group-label>
+          <n-input-number
+            class="w-full"
+            v-model:value="store.config.imgMaxRetries"
+            size="small"
+            :min="1"
+            :parse="(x: string) => Number(x)" />
+        </n-input-group>
+        <n-input-group class="w-65%">
+          <n-input-group-label size="small">{{ t('settings.network.chapterMaxRetries') }}</n-input-group-label>
+          <n-input-number
+            class="w-full"
+            v-model:value="store.config.chapterMaxRetries"
+            size="small"
+            :min="1"
+            :parse="(x: string) => Number(x)" />
+        </n-input-group>
+      </div>
+      <div class="flex items-center gap-4 select-none">
+        <n-checkbox v-model:checked="store.config.enableSourceGuard" size="small">
+          {{ t('settings.network.enableSourceGuard') }}
+        </n-checkbox>
+        <n-checkbox v-model:checked="store.config.autoSwitchApiDomain" size="small">
+          {{ t('settings.network.autoSwitchApiDomain') }}
+        </n-checkbox>
       </div>
       <div class="flex gap-1">
         <n-input-group class="w-35%">

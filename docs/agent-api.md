@@ -48,7 +48,10 @@ curl -s -H "$AUTH" -H 'Content-Type: application/json' \
   http://127.0.0.1:7357/api/search        # sort: Latest|View|Picture|Like; mode: Keyword|Author
 curl -s -H "$AUTH" http://127.0.0.1:7357/api/comics/310489
 curl -s -H "$AUTH" http://127.0.0.1:7357/api/downloaded-comics   # 本地库存全部漫画
+curl -s -X DELETE -H "$AUTH" http://127.0.0.1:7357/api/downloaded-comics/310489   # 删除整本漫画
 ```
+
+`DELETE /api/downloaded-comics/{comicId}`删除这本漫画的**全部版本下载目录+导出目录**(待删路径由后端扫描下载目录推导，不信任外部传参)，并先移除它的下载任务；找不到该ID时返回错误。删除不可撤销，自动化时请先确认ID。
 
 ### 下载任务
 
@@ -61,8 +64,20 @@ curl -s -H "$AUTH" -H 'Content-Type: application/json' \
 curl -s -H "$AUTH" http://127.0.0.1:7357/api/tasks      # 全部任务快照(含速度与每章进度)
 curl -s -X POST -H "$AUTH" http://127.0.0.1:7357/api/tasks/310489/pause
 curl -s -X POST -H "$AUTH" http://127.0.0.1:7357/api/tasks/310489/resume
+curl -s -X POST -H "$AUTH" http://127.0.0.1:7357/api/tasks/retry-failed   # 批量恢复失败任务(重置重试计数)，返回恢复数
 curl -s -X DELETE -H "$AUTH" http://127.0.0.1:7357/api/tasks/310489
 ```
+
+### 下载健康与防拦截(guard)
+
+所有对站点的请求都经过下载保护：每源请求节拍(带抖动)、连续出错自动降速、熔断冷却(60秒起步逐次翻倍，上限30分钟)、冷却到期半开试水(2次成功恢复)。被熔断挡住的等待**不计入**任务重试次数，站点恢复后自动续传。
+
+```bash
+curl -s -H "$AUTH" http://127.0.0.1:7357/api/download-health    # 全部来源的健康快照
+curl -s -X POST -H "$AUTH" http://127.0.0.1:7357/api/download-health/jm/reset   # 手动恢复JM
+```
+
+快照每项为`{sourceKey, status(closed/halfOpen/open), cooldownUntilEpochMs, slowLevel, openStreak, lastError:{kind,message,atEpochMs}}`。熔断/恢复都会打WARN日志，可用`/api/logs?q=guard.open`查询。相关配置：`sourceChapterConcurrency`(同源并发,默认1)、`sourcePageIntervalMs`(默认1000)、`sourceImgIntervalMs`(默认100)、`imgMaxRetries`/`chapterMaxRetries`(默认3)、`enableSourceGuard`、`autoSwitchApiDomain`(线路下线时在内置线路间自动轮换，换线后可能需要重新登录)。
 
 `GET /api/tasks`返回`{speedBytesPerSec, tasks:[{chapterId, comicId, comicTitle, chapterTitle, state, downloadedImgCount, totalImgCount}]}`，`state`为`Pending|Downloading|Paused|Completed|Failed`。
 
@@ -135,10 +150,13 @@ curl -s -X POST -H "$AUTH" -H 'Content-Type: application/json' \
 | `setProgressesPaneTab` | `{name}` | name ∈ uncompleted/completed/export |
 | `openDialog` / `closeDialog` | `{name}` | name ∈ log/about/login/settings/sourceManager/sourceEditor/comicMetaFix；对话框未挂载时报错 |
 | `getSourceSnapshot` | 无 | 漫画源分页快照：`{sources, currentSourceId, comics(前50), searching}` |
-| `setChapterOrdering` | `{sortMode?, filterAbnormal?}`（都省略即只读当前状态） | 章节排序快照；`sortMode` ∈ site/siteReversed/numberAsc/numberDesc |
+| `setChapterOrdering` | `{sortMode?, filterAbnormal?, chapterType?}`（都省略即只读当前状态） | 章节排序快照；`sortMode` ∈ site/siteReversed/numberAsc/numberDesc，`chapterType` ∈ all/episode/volume |
 | `pickDownloadedComic` | `{comicId?}`（省略取第一本） | 打开本地库存的漫画到章节详情：`{pickedComicId, name, totalChapters}` |
+| `requestDeleteComic` | `{comicId?}`（省略取第一本） | 打开删除确认框`comicDeleteConfirm`(可用openDialog/closeDialog开关)：`{comicId, name, totalChapters, openDialogs}`；确认删除走`DELETE /api/downloaded-comics/{comicId}` |
 
-`chapterOrdering`是章节详情(下载/导出面板)的排序状态：`{sortMode, filterAbnormal, totalCount, visibleCount, abnormalCount}`。下载与导出顺序跟列表显示顺序一致，所以「先`setChapterOrdering {sortMode:"numberDesc"}`再全选下载」就是从最新章节开始下载。
+`chapterOrdering`是章节详情(下载/导出面板)的排序状态：`{sortMode, filterAbnormal, chapterType, totalCount, episodeCount, volumeCount, visibleCount, abnormalCount}`。下载与导出顺序跟列表显示顺序一致，所以「先`setChapterOrdering {sortMode:"numberDesc"}`再全选下载」就是从最新章节开始下载。
+
+`chapterType`把混排的单行本(第N卷/Vol.N)与连载话(第N話)分开显示：`volume`只看单行本、`episode`只看连载话、`all`全显。下载/导出与全选都作用于当前`visibleCount`个章节。
 
 成功返回`{"ok":true,"data":{...}}`；前端执行失败返回HTTP 400 + `{"ok":false,"message":"..."}`。
 
