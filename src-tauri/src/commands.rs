@@ -902,9 +902,15 @@ pub fn cleanup_chapter_temp_dirs(app: AppHandle, mut comic: Comic) -> CommandRes
     };
 
     let mut cleaned = 0usize;
-    let entries = std::fs::read_dir(&comic_download_dir)
-        .wrap_err(format!("读取目录`{}`失败", comic_download_dir.display()))
-        .map_err(|err| CommandError::from("清理临时目录失败", err))?;
+    // 漫画目录不存在时没有临时目录可清理，直接返回0(与检查行为的降级一致)
+    let entries = match std::fs::read_dir(&comic_download_dir) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(err) => {
+            let err = eyre::Report::from(err).wrap_err(format!("读取目录`{}`失败", comic_download_dir.display()));
+            return Err(CommandError::from("清理临时目录失败", err));
+        }
+    };
     for entry in entries.filter_map(Result::ok) {
         let path = entry.path();
         let is_temp_dir = entry.file_name().to_string_lossy().starts_with(".下载中-");

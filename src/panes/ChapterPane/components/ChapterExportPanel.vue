@@ -4,9 +4,11 @@ import { computed, defineComponent, nextTick, PropType, ref, watch, watchEffect,
 import { useI18n } from 'vue-i18n'
 import { ChapterInfo, commands, DownloadTaskState } from '../../../bindings.ts'
 import { useStore } from '../../../store.ts'
-import { DropdownOption, NButton, NCheckbox, NDropdown, NIcon, NPopover, NRadioButton, NRadioGroup } from 'naive-ui'
+import { DropdownOption, NButton, NCheckbox, NDropdown, NIcon, NPopover, NRadioButton, NRadioGroup, NSelect } from 'naive-ui'
+import type { SelectOption } from 'naive-ui'
 import { ChapterPaneMode } from '../ChapterPane.vue'
 import { PhPalette } from '@phosphor-icons/vue'
+import { CHAPTER_SORT_MODES, isNormalChapterTitle, useChapterOrdering } from '../chapterOrdering.ts'
 
 type State = DownloadTaskState | 'Idle'
 
@@ -27,6 +29,11 @@ const selectionOptions: PartialSelectionOptions = {
 }
 
 const chapterInfos = computed<ChapterInfo[]>(() => store.pickedComic?.chapterInfos ?? [])
+// 章节排序/过滤(与下载面板共用同一份设置)，导出顺序与列表显示顺序一致
+const { sortMode, filterAbnormal, visibleChapters, abnormalCount, filterReliable } = useChapterOrdering(chapterInfos)
+const sortOptions = computed<SelectOption[]>(() =>
+  CHAPTER_SORT_MODES.map((mode) => ({ label: t(`chapter.sort.${mode}`), value: mode })),
+)
 const checkedIds = ref<Set<number>>(new Set())
 const selectedIds = ref<Set<number>>(new Set())
 const exportingChapterIds = ref<Set<number>>(new Set())
@@ -121,7 +128,8 @@ const dropdownOptions = computed<DropdownOption[]>(() => [
     key: 'check-all',
     props: {
       onClick: () => {
-        chapterInfos.value
+        // 全选只作用于当前显示的章节(排序/过滤后的列表)
+        visibleChapters.value
           .filter((chapter) => isChapterSelectable(chapter))
           .forEach((chapter) => checkedIds.value.add(chapter.chapterId))
         dropdownShowing.value = false
@@ -153,7 +161,8 @@ async function exportPdf() {
     return
   }
 
-  const chapterIds = chapterInfos.value
+  // 导出顺序与列表显示顺序一致
+  const chapterIds = visibleChapters.value
     .filter((chapter) => isChapterSelectable(chapter) && checkedIds.value.has(chapter.chapterId))
     .map((chapter) => chapter.chapterId)
   if (chapterIds.length === 0) {
@@ -179,7 +188,8 @@ async function exportCbz() {
     return
   }
 
-  const chapterIds = chapterInfos.value
+  // 导出顺序与列表显示顺序一致
+  const chapterIds = visibleChapters.value
     .filter((chapter) => isChapterSelectable(chapter) && checkedIds.value.has(chapter.chapterId))
     .map((chapter) => chapter.chapterId)
   if (chapterIds.length === 0) {
@@ -242,6 +252,7 @@ const ChapterCheckbox = defineComponent({
             pdfExported: props.chapter.isPdfExported && !props.chapter.isCbzExported,
             cbzExported: props.chapter.isCbzExported && !props.chapter.isPdfExported,
             exportedBoth: props.chapter.isPdfExported && props.chapter.isCbzExported,
+            abnormal: !isNormalChapterTitle(props.chapter.chapterTitle),
           },
         ]}
         checked={checkedIds.value.has(props.chapter.chapterId)}
@@ -262,11 +273,29 @@ const ChapterCheckbox = defineComponent({
 
 <template>
   <div v-if="store.pickedComic !== undefined" class="flex-1 flex flex-col overflow-auto">
-    <div class="flex items-center select-none pt-2 gap-1 px-2">
+    <div class="flex items-center flex-wrap select-none pt-2 gap-1 px-2">
       <n-radio-group v-model:value="chapterPaneMode" size="small">
         <n-radio-button value="download">{{ t('chapter.mode.download') }}</n-radio-button>
         <n-radio-button value="export">{{ t('chapter.mode.export') }}</n-radio-button>
       </n-radio-group>
+      <!-- 排序与过滤(与下载面板共用设置) -->
+      <n-select
+        v-model:value="sortMode"
+        class="w-32!"
+        size="small"
+        :options="sortOptions"
+        :aria-label="t('chapter.sort.label')" />
+      <n-checkbox v-model:checked="filterAbnormal" size="small" class="select-none">
+        {{ t('chapter.filterNormal') }}
+      </n-checkbox>
+      <span v-if="abnormalCount > 0" class="text-xs text-gray select-none">
+        {{
+          filterAbnormal && filterReliable
+            ? t('chapter.abnormalHidden', { count: abnormalCount })
+            : t('chapter.abnormalShown', { count: abnormalCount })
+        }}
+      </span>
+      <span v-if="!filterReliable" class="text-xs text-gray select-none">{{ t('chapter.sortRuleUnclear') }}</span>
       <n-popover placement="bottom" trigger="hover" raw>
         <template #trigger>
           <n-icon class="ml-1 cursor-help" size="22"><PhPalette /></n-icon>
@@ -297,7 +326,7 @@ const ChapterCheckbox = defineComponent({
       class="chapter-export-pane-selection-container box-border p-2 overflow-auto h-full"
       @contextmenu="showDropdown">
       <div class="grid grid-cols-3 gap-1.5 w-full">
-        <ChapterCheckbox v-for="chapter in chapterInfos" :key="chapter.chapterId" :chapter="chapter" />
+        <ChapterCheckbox v-for="chapter in visibleChapters" :key="chapter.chapterId" :chapter="chapter" />
       </div>
     </div>
 
@@ -327,6 +356,11 @@ const ChapterCheckbox = defineComponent({
 
 .chapter-export-pane-selection-container .exportedBoth {
   @apply bg-indigo-2;
+}
+
+/* 非正常章节(番外/公告等，抓不到编号或命中关键词)，全显调试时用来区分 */
+.chapter-export-pane-selection-container .abnormal {
+  @apply opacity-55;
 }
 
 .chapter-export-pane-selection-container .selected {

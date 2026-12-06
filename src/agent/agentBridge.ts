@@ -7,9 +7,17 @@ import { commands, events } from '../bindings.ts'
 import type { JsonValue } from '../bindings.ts'
 import { nextTick } from 'vue'
 import type { CurrentTabName, ProgressesPaneTabName } from '../types.ts'
+import type { ChapterInfo } from '../bindings.ts'
 import { useStore } from '../store.ts'
 import { useSourceStore } from '../source/sourceStore.ts'
 import { openDialogs, setDialogShowing } from './dialogRegistry.ts'
+import {
+  CHAPTER_SORT_MODES,
+  chapterOrderingState,
+  isNormalChapterTitle,
+  orderChapters,
+  type ChapterSortMode,
+} from '../panes/ChapterPane/chapterOrdering.ts'
 
 /** agentBridge执行成功时回传的结果(type alias才能赋给`JsonValue`) */
 type OkResult = {
@@ -66,6 +74,7 @@ async function handleAction(action: string, args: unknown): Promise<JsonValue> {
                 name: pickedComic.name,
                 isDownloaded: pickedComic.isDownloaded ?? false,
               },
+        chapterOrdering: chapterOrderingSnapshot(pickedComic?.chapterInfos ?? []),
       }
     }
     case 'switchTab': {
@@ -107,8 +116,65 @@ async function handleAction(action: string, args: unknown): Promise<JsonValue> {
         searching: sourceStore.searching,
       }
     }
+    case 'setChapterOrdering': {
+      // 改章节列表的排序/过滤，下载与导出面板共用这份设置
+      const ordering = chapterOrderingState()
+      const sortModeValue = parsed['sortMode']
+      if (sortModeValue !== undefined) {
+        if (typeof sortModeValue !== 'string' || !CHAPTER_SORT_MODES.includes(sortModeValue as ChapterSortMode)) {
+          throw new Error(`未知的章节排序方式: ${String(sortModeValue)}(可选: ${CHAPTER_SORT_MODES.join('/')})`)
+        }
+        ordering.sortMode.value = sortModeValue as ChapterSortMode
+      }
+      const filterValue = parsed['filterAbnormal']
+      if (filterValue !== undefined) {
+        if (typeof filterValue !== 'boolean') {
+          throw new Error('参数`filterAbnormal`必须是布尔值')
+        }
+        ordering.filterAbnormal.value = filterValue
+      }
+      const store = useStore()
+      return chapterOrderingSnapshot(store.pickedComic?.chapterInfos ?? [])
+    }
+    case 'pickDownloadedComic': {
+      // 从本地库存打开一本漫画到章节详情(等价于点击库存卡片)，comicId省略时取第一本
+      const store = useStore()
+      // 库存清单是打开库存分页时才加载的；自动化工具可能没开过这个分页，为空就先拉一次
+      if (store.downloadedComics.length === 0) {
+        store.downloadedComics = await commands.getDownloadedComics()
+      }
+      const comicId = parsed['comicId']
+      const comic = store.downloadedComics.find(
+        (candidate) => comicId === undefined || candidate.id === comicId,
+      )
+      if (comic === undefined) {
+        throw new Error(
+          comicId === undefined ? '本地库存为空，没有可打开的漫画' : `本地库存中找不到ID为${String(comicId)}的漫画`,
+        )
+      }
+      store.pickedComic = comic
+      store.currentTabName = 'chapter'
+      return {
+        pickedComicId: comic.id,
+        name: comic.name,
+        totalChapters: comic.chapterInfos.length,
+      }
+    }
     default:
       throw new Error(`未知的action: ${action}`)
+  }
+}
+
+/** 章节排序/过滤的当前状态快照(getUiState与setChapterOrdering的返回都用它) */
+function chapterOrderingSnapshot(chapterInfos: { chapterTitle: string }[]): JsonValue {
+  const ordering = chapterOrderingState()
+  const visible = orderChapters(chapterInfos as ChapterInfo[], ordering.sortMode.value, ordering.filterAbnormal.value)
+  return {
+    sortMode: ordering.sortMode.value,
+    filterAbnormal: ordering.filterAbnormal.value,
+    totalCount: chapterInfos.length,
+    visibleCount: visible.length,
+    abnormalCount: chapterInfos.filter((chapter) => !isNormalChapterTitle(chapter.chapterTitle)).length,
   }
 }
 

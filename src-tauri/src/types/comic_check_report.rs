@@ -25,6 +25,8 @@ pub struct ChapterCheckReport {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ComicCheckReport {
+    /// 漫画下载目录是否存在(整个目录被删除/移动时为`false`，其余字段照常返回)
+    pub comic_dir_exists: bool,
     pub chapters: Vec<ChapterCheckReport>,
     /// 遗留的未完成下载临时目录(`.下载中-`开头)，可能是中断的下载留下的
     pub temp_dirs: Vec<String>,
@@ -42,9 +44,14 @@ pub fn check_downloaded_chapters_inner(comic: &crate::types::Comic) -> eyre::Res
 
     let mut report = ComicCheckReport::default();
 
-    // 找出中断下载遗留的临时目录
+    // 找出中断下载遗留的临时目录；整个漫画目录不存在时(被手动删除/移动过下载目录)不算错误，
+    // 照常返回报告，让章节检查逐个报告「章节目录不存在」，修复即可重新下载
     let entries = match std::fs::read_dir(comic_download_dir) {
-        Ok(entries) => entries,
+        Ok(entries) => {
+            report.comic_dir_exists = true;
+            Some(entries)
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
         Err(err) => {
             return Err(eyre::eyre!(err).wrap_err(format!(
                 "读取漫画下载目录`{}`失败",
@@ -52,13 +59,15 @@ pub fn check_downloaded_chapters_inner(comic: &crate::types::Comic) -> eyre::Res
             )));
         }
     };
-    for entry in entries.filter_map(Result::ok) {
-        let is_temp_dir = entry.file_name().to_string_lossy().starts_with(".下载中-");
-        if entry.file_type().is_ok_and(|file_type| file_type.is_dir()) && is_temp_dir {
-            report.temp_dirs.push(entry.path().to_string_lossy().to_string());
+    if let Some(entries) = entries {
+        for entry in entries.filter_map(Result::ok) {
+            let is_temp_dir = entry.file_name().to_string_lossy().starts_with(".下载中-");
+            if entry.file_type().is_ok_and(|file_type| file_type.is_dir()) && is_temp_dir {
+                report.temp_dirs.push(entry.path().to_string_lossy().to_string());
+            }
         }
+        report.temp_dirs.sort();
     }
-    report.temp_dirs.sort();
 
     for chapter in comic.chapter_infos.iter().filter(|c| c.is_downloaded == Some(true)) {
         report.chapters.push(check_chapter(chapter));
@@ -300,5 +309,28 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&comic_dir);
+    }
+
+    #[test]
+    fn 整个漫画目录不存在时降级为逐章节报告而不是报错() {
+        // 目录从未创建(模拟被手动删除/移动过下载目录)
+        let comic_dir = temp_dir("vanished");
+        let _ = std::fs::remove_dir_all(&comic_dir);
+
+        let report = check_downloaded_chapters_inner(&comic_of(
+            &comic_dir,
+            vec![chapter(1, 1, &comic_dir.join("第1话"), Some(3))],
+        ))
+        .expect("目录不存在不应返回错误");
+
+        assert!(!report.comic_dir_exists);
+        assert!(report.temp_dirs.is_empty());
+        assert_eq!(report.chapters.len(), 1);
+        assert!(!report.chapters[0].dir_exists);
+        assert!(
+            report.chapters[0].problems.iter().any(|p| p.contains("目录不存在")),
+            "{:?}",
+            report.chapters[0].problems
+        );
     }
 }

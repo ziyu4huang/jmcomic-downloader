@@ -75,6 +75,20 @@ curl -s -X POST -H "$AUTH" -H 'Content-Type: application/json' \
   http://127.0.0.1:7357/api/comic/fix-metadata
 ```
 
+### 检查章节完整性与清理临时目录
+
+```bash
+# comic原样传回(GET /api/downloaded-comics或/api/comics取回的对象)
+curl -s -X POST -H "$AUTH" -H 'Content-Type: application/json' \
+  -d '{"comic":{...}}' http://127.0.0.1:7357/api/comic/check
+# 返回{comicDirExists, chapters:[{chapterId, chapterTitle, dirExists, actualImgCount, expectedImgCount, brokenImgCount, problems}], tempDirs}
+# 漫画目录被删除/移动时不报错: comicDirExists=false，章节逐个标「章节目录不存在」
+# problems非空的章节用POST /api/tasks重建下载任务即可修复
+
+curl -s -X POST -H "$AUTH" -H 'Content-Type: application/json' \
+  -d '{"comic":{...}}' http://127.0.0.1:7357/api/comic/cleanup-temp-dirs   # 返回清理掉的目录数
+```
+
 ### 漫画源（自定义extractor）
 
 ```bash
@@ -116,11 +130,15 @@ curl -s -X POST -H "$AUTH" -H 'Content-Type: application/json' \
 
 | action | args | 返回 |
 |---|---|---|
-| `getUiState` | 无 | `{currentTabName, progressesPaneTabName, openDialogs, pickedComic}` |
+| `getUiState` | 无 | `{currentTabName, progressesPaneTabName, openDialogs, pickedComic, chapterOrdering}` |
 | `switchTab` | `{name}` | name ∈ search/favorite/weekly/downloaded/source/chapter |
 | `setProgressesPaneTab` | `{name}` | name ∈ uncompleted/completed/export |
 | `openDialog` / `closeDialog` | `{name}` | name ∈ log/about/login/settings/sourceManager/sourceEditor/comicMetaFix；对话框未挂载时报错 |
 | `getSourceSnapshot` | 无 | 漫画源分页快照：`{sources, currentSourceId, comics(前50), searching}` |
+| `setChapterOrdering` | `{sortMode?, filterAbnormal?}`（都省略即只读当前状态） | 章节排序快照；`sortMode` ∈ site/siteReversed/numberAsc/numberDesc |
+| `pickDownloadedComic` | `{comicId?}`（省略取第一本） | 打开本地库存的漫画到章节详情：`{pickedComicId, name, totalChapters}` |
+
+`chapterOrdering`是章节详情(下载/导出面板)的排序状态：`{sortMode, filterAbnormal, totalCount, visibleCount, abnormalCount}`。下载与导出顺序跟列表显示顺序一致，所以「先`setChapterOrdering {sortMode:"numberDesc"}`再全选下载」就是从最新章节开始下载。
 
 成功返回`{"ok":true,"data":{...}}`；前端执行失败返回HTTP 400 + `{"ok":false,"message":"..."}`。
 

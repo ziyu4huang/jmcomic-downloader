@@ -278,6 +278,11 @@ fn build_router(ctx: ApiContext) -> Router {
             "/api/comic/fix-metadata",
             axum::routing::post(endpoints::fix_metadata),
         )
+        .route("/api/comic/check", axum::routing::post(endpoints::check_comic))
+        .route(
+            "/api/comic/cleanup-temp-dirs",
+            axum::routing::post(endpoints::cleanup_temp_dirs),
+        )
         .route(
             "/api/sources",
             axum::routing::get(endpoints::list_sources).post(endpoints::save_source),

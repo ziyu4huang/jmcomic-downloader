@@ -155,6 +155,23 @@ pub async fn fix_metadata(State(ctx): State<ApiContext>, Json(body): Json<FixMet
     )
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ComicBody {
+    pub comic: Comic,
+}
+
+/// 检查一本漫画已下载章节的完整性(目录、图片数量、空文件、遗留的临时目录)
+/// 漫画目录被删除/移动时不报错，返回`comicDirExists:false`的报告，章节逐个标「章节目录不存在」
+pub async fn check_comic(State(ctx): State<ApiContext>, Json(body): Json<ComicBody>) -> Response {
+    to_response(commands::check_downloaded_chapters(ctx.app.clone(), body.comic))
+}
+
+/// 清理中断下载遗留的临时目录，返回清理掉的目录数；漫画目录不存在时返回0
+pub async fn cleanup_temp_dirs(State(ctx): State<ApiContext>, Json(body): Json<ComicBody>) -> Response {
+    to_response(commands::cleanup_chapter_temp_dirs(ctx.app.clone(), body.comic))
+}
+
 pub async fn list_sources(State(ctx): State<ApiContext>) -> Response {
     to_response(crate::source::commands::list_sources(ctx.app.clone()))
 }

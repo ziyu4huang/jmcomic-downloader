@@ -552,7 +552,11 @@ source?: ComicSource | null }
 /**
  * 一本漫画的检查结果
  */
-export type ComicCheckReport = { chapters: ChapterCheckReport[]; 
+export type ComicCheckReport = { 
+/**
+ * 漫画下载目录是否存在(整个目录被删除/移动时为`false`，其余字段照常返回)
+ */
+comicDirExists: boolean; chapters: ChapterCheckReport[]; 
 /**
  * 遗留的未完成下载临时目录(`.下载中-`开头)，可能是中断的下载留下的
  */
