@@ -296,6 +296,52 @@ async openLogFile(path: string) : Promise<Result<LogMetadata[], CommandError>> {
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * 打开一本已下载的漫画：所有已下载章节摊平成连续页面
+ * `chapter_ids`给出章节ID的阅读顺序(前端按章节编号排好，如旧到新/新到旧)；省略时按order升序
+ */
+async readerOpenComic(comic: Comic, chapterIds: number[] | null) : Promise<Result<ReaderSessionInfo, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("reader_open_comic", { comic, chapterIds }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * 打开任意路径(文件夹/CBZ/PDF，按扩展名自动判断)
+ */
+async readerOpenPath(path: string) : Promise<Result<ReaderSessionInfo, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("reader_open_path", { path }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * 读取PDF会话的整个文件，base64编码回传
+ * (webview里fetch自定义协议可能被拒，前端走IPC兜底；大PDF会慢一点但可靠)
+ */
+async readerReadPdf(token: string) : Promise<Result<string, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("reader_read_pdf", { token }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * 关闭阅读器会话，释放zip句柄等资源
+ */
+async readerClose(token: string) : Promise<Result<null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("reader_close", { token }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async listSources() : Promise<Result<SourceFile[], CommandError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("list_sources") };
@@ -739,6 +785,38 @@ export type LogLevel = "TRACE" | "DEBUG" | "INFO" | "WARN" | "ERROR"
 export type LogMetadata = { timestamp: string; level: LogLevel; fields: { [key in string]: JsonValue }; target: string; filename: string; line_number: number; span?: JsonValue; spans?: LogSpan[] }
 export type LogSpan = ({ [key in string]: null | boolean | number | string | JsonValue[] | { [key in string]: JsonValue } }) & { name: string }
 export type ProxyMode = "System" | "NoProxy" | "Custom"
+/**
+ * 会话里的一段连续页面(一本漫画的某个章节，或打开文件夹时的全部页面)
+ */
+export type ReaderChapterInfo = { title: string; 
+/**
+ * 这段页面在整份页面列表中的起始下标
+ */
+pageStart: number; 
+/**
+ * 这段页面包含的页数
+ */
+pageCount: number }
+/**
+ * 阅读器会话里一次打开的页面集合的来源类型
+ */
+export type ReaderKind = 
+/**
+ * 图片文件夹(已下载的章节或任意文件夹)
+ */
+"folder" | 
+/**
+ * CBZ压缩档(zip)
+ */
+"cbz" | 
+/**
+ * PDF整档，页面由前端pdf.js渲染，协议只负责把整个文件交给前端
+ */
+"pdf"
+/**
+ * 打开阅读器会话时回传给前端的信息(带token的完整版本)
+ */
+export type ReaderSessionInfo = { token: string; kind: ReaderKind; title: string; sourcePath: string; pageCount: number; chapters: ReaderChapterInfo[] }
 export type RelatedListRespData = { id: string; author: string; name: string; image: string }
 /**
  * 搜索模式: 按关键词或按作者(接口的main_tag参数)

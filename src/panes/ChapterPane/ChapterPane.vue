@@ -3,11 +3,12 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { commands } from '../../bindings.ts'
 import { useStore } from '../../store.ts'
-import { PhFolderOpen, PhPencilSimpleLine } from '@phosphor-icons/vue'
+import { PhBookOpen, PhFolderOpen, PhPencilSimpleLine } from '@phosphor-icons/vue'
 import IconButton from '../../components/IconButton.vue'
 import ChapterDownloadPanel from './components/ChapterDownloadPanel.vue'
 import ChapterExportPanel from './components/ChapterExportPanel.vue'
 import ComicMetaFixDialog from '../../dialogs/ComicMetaFixDialog.vue'
+import { useReaderStore } from '../../reader/readerStore.ts'
 import { useSourceCover } from '../../source/useSourceCover.ts'
 import { useSourceStore } from '../../source/sourceStore.ts'
 import { NEmpty, NTag, useMessage } from 'naive-ui'
@@ -19,6 +20,8 @@ const { t } = useI18n()
 const store = useStore()
 
 const sourceStore = useSourceStore()
+
+const readerStore = useReaderStore()
 
 const message = useMessage()
 
@@ -69,6 +72,17 @@ async function reloadPickedComic() {
   store.pickedComic = result.data
 }
 
+/** 在阅读器里阅读这本漫画(所有已下载章节连续阅读) */
+async function readComic() {
+  if (store.pickedComic === undefined) {
+    return
+  }
+  const error = await readerStore.openComic(store.pickedComic)
+  if (error !== undefined) {
+    message.error(error)
+  }
+}
+
 async function showComicDownloadDirInFileManager() {
   if (store.pickedComic === undefined) {
     return
@@ -108,6 +122,9 @@ async function showComicDownloadDirInFileManager() {
           <span class="text-red">{{ t('common.author', { author: store.pickedComic.author.join(', ') }) }}</span>
           <span class="text-gray">{{ t('common.tags', { tags: store.pickedComic.tags.join('、') }) }}</span>
           <div v-if="store.pickedComic.isDownloaded" class="mt-auto mr-auto flex gap-1">
+            <IconButton :title="t('reader.read')" @click="readComic">
+              <PhBookOpen :size="24" />
+            </IconButton>
             <IconButton :title="t('chapter.metaFix.buttonTitle')" @click="metaFixShowing = true">
               <PhPencilSimpleLine :size="24" />
             </IconButton>

@@ -477,6 +477,37 @@ const en: typeof zhCN = {
     searchSuccess: 'Search ok: {count} results, took {ms}ms',
     authorSearchSuccess: 'Author search ok: {count} results, took {ms}ms',
   },
+
+  reader: {
+    read: 'Read',
+    openFile: 'Open File',
+    openFolder: 'Open Folder',
+    close: 'Close',
+    next: 'Next page',
+    prev: 'Previous page',
+    pageIndicator: 'Page {pages} of {total}',
+    fullscreen: 'Fullscreen',
+    exitFullscreen: 'Exit fullscreen',
+    loading: 'Loading…',
+    spread: {
+      label: 'Page mode',
+      auto: 'Auto',
+      single: 'Single',
+      double: 'Double',
+    },
+    direction: {
+      label: 'Reading direction',
+      rtl: 'Manga (right-to-left)',
+      ltr: 'Western (left-to-right)',
+    },
+    animation: 'Page flip animation',
+    chapter: 'Chapter',
+    sort: {
+      label: 'Chapter order',
+      old: 'Oldest first',
+      new: 'Newest first',
+    },
+  },
 }
 
 export default en

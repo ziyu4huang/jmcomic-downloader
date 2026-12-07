@@ -10,6 +10,7 @@ import type { CurrentTabName, ProgressesPaneTabName } from '../types.ts'
 import type { ChapterInfo } from '../bindings.ts'
 import { useStore } from '../store.ts'
 import { useSourceStore } from '../source/sourceStore.ts'
+import { useReaderStore, type ReaderDirection, type ReaderSpreadMode } from '../reader/readerStore.ts'
 import { openDialogs, setDialogShowing } from './dialogRegistry.ts'
 import {
   CHAPTER_SORT_MODES,
@@ -78,6 +79,7 @@ async function handleAction(action: string, args: unknown): Promise<JsonValue> {
                 isDownloaded: pickedComic.isDownloaded ?? false,
               },
         chapterOrdering: chapterOrderingSnapshot(pickedComic?.chapterInfos ?? []),
+        reader: useReaderStore().snapshot(),
       }
     }
     case 'switchTab': {
@@ -196,6 +198,106 @@ async function handleAction(action: string, args: unknown): Promise<JsonValue> {
         totalChapters: comic.chapterInfos.length,
         openDialogs: openDialogs(),
       }
+    }
+    case 'openReader': {
+      // 打开阅读器：`{comicId}`读本地库存的整本漫画(省略取第一本)，`{path}`读文件夹/CBZ/PDF
+      // `newestFirst`=true时章节按新到旧排(只影响漫画会话)
+      const readerStore = useReaderStore()
+      const newestFirst = parsed['newestFirst']
+      if (newestFirst !== undefined) {
+        if (typeof newestFirst !== 'boolean') {
+          throw new Error('参数`newestFirst`必须是布尔值')
+        }
+        readerStore.settings.newestFirst = newestFirst
+      }
+      const path = parsed['path']
+      if (typeof path === 'string' && path !== '') {
+        const error = await readerStore.openPath(path)
+        if (error !== undefined) {
+          throw new Error(error)
+        }
+        await nextTick()
+        return readerStore.snapshot()
+      }
+      const store = useStore()
+      // 库存清单是打开库存分页时才加载的；自动化工具可能没开过这个分页，为空就先拉一次
+      if (store.downloadedComics.length === 0) {
+        store.downloadedComics = await commands.getDownloadedComics()
+      }
+      const comicId = parsed['comicId']
+      const comic = store.downloadedComics.find(
+        (candidate) => comicId === undefined || candidate.id === comicId,
+      )
+      if (comic === undefined) {
+        throw new Error(
+          comicId === undefined ? '本地库存为空，没有可阅读的漫画' : `本地库存中找不到ID为${String(comicId)}的漫画`,
+        )
+      }
+      const error = await readerStore.openComic(comic)
+      if (error !== undefined) {
+        throw new Error(error)
+      }
+      await nextTick()
+      return readerStore.snapshot()
+    }
+    case 'closeReader': {
+      const readerStore = useReaderStore()
+      readerStore.close()
+      await nextTick()
+      return { openDialogs: openDialogs() }
+    }
+    case 'readerGoto': {
+      // 跳页(不做翻页动画)：`{page}`是0基页面下标，`{chapterIndex}`跳章节开头，都省略即只读当前状态
+      const readerStore = useReaderStore()
+      const page = parsed['page']
+      const chapterIndex = parsed['chapterIndex']
+      if (page !== undefined) {
+        if (typeof page !== 'number' || !Number.isInteger(page)) {
+          throw new Error('参数`page`必须是整数')
+        }
+        readerStore.goToPage(page)
+      }
+      if (chapterIndex !== undefined) {
+        if (typeof chapterIndex !== 'number' || !Number.isInteger(chapterIndex)) {
+          throw new Error('参数`chapterIndex`必须是整数')
+        }
+        readerStore.goToChapter(chapterIndex)
+      }
+      return readerStore.snapshot()
+    }
+    case 'readerSet': {
+      // 改阅读设置：direction ∈ rtl/ltr，spread ∈ auto/single/double，animation/newestFirst是布尔值
+      // newestFirst只对漫画会话生效，切换时会重开会话并保留当前章节
+      const readerStore = useReaderStore()
+      const directionValue = parsed['direction']
+      if (directionValue !== undefined) {
+        if (directionValue !== 'rtl' && directionValue !== 'ltr') {
+          throw new Error(`未知的翻页方向: ${String(directionValue)}(可选: rtl/ltr)`)
+        }
+        readerStore.settings.direction = directionValue as ReaderDirection
+      }
+      const spreadValue = parsed['spread']
+      if (spreadValue !== undefined) {
+        if (spreadValue !== 'auto' && spreadValue !== 'single' && spreadValue !== 'double') {
+          throw new Error(`未知的页面模式: ${String(spreadValue)}(可选: auto/single/double)`)
+        }
+        readerStore.settings.spread = spreadValue as ReaderSpreadMode
+      }
+      const animationValue = parsed['animation']
+      if (animationValue !== undefined) {
+        if (typeof animationValue !== 'boolean') {
+          throw new Error('参数`animation`必须是布尔值')
+        }
+        readerStore.settings.animation = animationValue
+      }
+      const newestFirstValue = parsed['newestFirst']
+      if (newestFirstValue !== undefined) {
+        if (typeof newestFirstValue !== 'boolean') {
+          throw new Error('参数`newestFirst`必须是布尔值')
+        }
+        await readerStore.setChapterSort(newestFirstValue)
+      }
+      return readerStore.snapshot()
     }
     default:
       throw new Error(`未知的action: ${action}`)

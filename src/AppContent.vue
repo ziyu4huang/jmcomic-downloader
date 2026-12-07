@@ -14,6 +14,7 @@ import DownloadedPane from './panes/DownloadedPane/DownloadedPane.vue'
 import { useStore } from './store.ts'
 import LogDialog from './dialogs/LogDialog.vue'
 import ComicDeleteConfirmDialog from './dialogs/ComicDeleteConfirmDialog.vue'
+import ReaderOverlay from './reader/ReaderOverlay.vue'
 import WeeklyPane from './panes/WeeklyPane.vue'
 import SourcePane from './panes/SourcePane/SourcePane.vue'
 import { runSelfTest } from './source/extractorHost.ts'
@@ -156,6 +157,8 @@ onMounted(async () => {
     <AboutDialog v-model:showing="aboutDialogShowing" />
     <LogDialog v-model:showing="logViewerShowing" />
     <ComicDeleteConfirmDialog v-model:showing="store.comicDeleteConfirmShowing" />
+    <!-- 阅读器：全屏覆盖层，自己挂在body上 -->
+    <ReaderOverlay />
   </div>
 </template>
 

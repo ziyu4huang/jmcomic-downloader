@@ -474,6 +474,37 @@ const zhCN = {
     searchSuccess: '搜索成功: {count}条结果，耗时{ms}毫秒',
     authorSearchSuccess: '按作者搜索成功: {count}条结果，耗时{ms}毫秒',
   },
+
+  reader: {
+    read: '阅读',
+    openFile: '打开文件',
+    openFolder: '打开文件夹',
+    close: '关闭',
+    next: '下一页',
+    prev: '上一页',
+    pageIndicator: '第 {pages} 页 / 共 {total} 页',
+    fullscreen: '全屏',
+    exitFullscreen: '退出全屏',
+    loading: '加载中…',
+    spread: {
+      label: '页面模式',
+      auto: '自动',
+      single: '单页',
+      double: '双页',
+    },
+    direction: {
+      label: '翻页方向',
+      rtl: '日漫·左翻',
+      ltr: '欧美·右翻',
+    },
+    animation: '翻页动画',
+    chapter: '章节',
+    sort: {
+      label: '章节排序',
+      old: '旧到新',
+      new: '新到旧',
+    },
+  },
 }
 
 export default zhCN

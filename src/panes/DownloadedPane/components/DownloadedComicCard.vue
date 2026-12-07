@@ -3,14 +3,19 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Comic, commands } from '../../../bindings.ts'
 import { useStore } from '../../../store.ts'
-import { PhFilePdf, PhFileZip, PhFolderOpen, PhTrash } from '@phosphor-icons/vue'
-import { NCheckbox } from 'naive-ui'
+import { PhBookOpen, PhFilePdf, PhFileZip, PhFolderOpen, PhTrash } from '@phosphor-icons/vue'
+import { NCheckbox, useMessage } from 'naive-ui'
 import IconButton from '../../../components/IconButton.vue'
 import { useSourceCover } from '../../../source/useSourceCover.ts'
+import { useReaderStore } from '../../../reader/readerStore.ts'
 
 const { t } = useI18n()
 
 const store = useStore()
+
+const readerStore = useReaderStore()
+
+const message = useMessage()
 
 const props = defineProps<{
   comic: Comic
@@ -25,6 +30,14 @@ const sourceCover = useSourceCover(computed(() => props.comic))
 const coverSrc = computed(() =>
   isSourceComic.value ? sourceCover.value : `https://cdn-msp3.18comic.vip/media/albums/${props.comic.id}_3x4.jpg`,
 )
+
+/** 在阅读器里阅读这本漫画(所有已下载章节连续阅读) */
+async function readComic() {
+  const error = await readerStore.openComic(props.comic)
+  if (error !== undefined) {
+    message.error(error)
+  }
+}
 
 function pickComic() {
   store.pickedComic = props.comic
@@ -109,6 +122,10 @@ function requestDelete() {
         {{ t('downloaded.chapterProgress', { done: chapterProgress.downloaded, total: chapterProgress.total }) }}
       </span>
       <div class="flex mt-auto gap-col-2">
+        <IconButton :title="t('reader.read')" @click="readComic">
+          <PhBookOpen :size="24" />
+        </IconButton>
+
         <IconButton :title="t('common.openDownloadDir')" @click="showComicDownloadDirInFileManager">
           <PhFolderOpen :size="24" />
         </IconButton>

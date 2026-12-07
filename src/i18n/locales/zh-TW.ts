@@ -476,6 +476,37 @@ const zhTW: typeof zhCN = {
     searchSuccess: '搜尋成功: {count}條結果，耗時{ms}毫秒',
     authorSearchSuccess: '按作者搜尋成功: {count}條結果，耗時{ms}毫秒',
   },
+
+  reader: {
+    read: '閱讀',
+    openFile: '開啟檔案',
+    openFolder: '開啟資料夾',
+    close: '關閉',
+    next: '下一頁',
+    prev: '上一頁',
+    pageIndicator: '第 {pages} 頁 / 共 {total} 頁',
+    fullscreen: '全螢幕',
+    exitFullscreen: '離開全螢幕',
+    loading: '載入中…',
+    spread: {
+      label: '頁面模式',
+      auto: '自動',
+      single: '單頁',
+      double: '雙頁',
+    },
+    direction: {
+      label: '翻頁方向',
+      rtl: '日漫·左翻',
+      ltr: '歐美·右翻',
+    },
+    animation: '翻頁動畫',
+    chapter: '章節',
+    sort: {
+      label: '章節排序',
+      old: '舊到新',
+      new: '新到舊',
+    },
+  },
 }
 
 export default zhTW

@@ -13,6 +13,7 @@ use crate::downloader::download_manager::DownloadManager;
 use crate::errors::install_custom_eyre_handler;
 use crate::export::ComicExportLock;
 use crate::jm_client::JmClient;
+use crate::reader::{reader_close, reader_open_comic, reader_open_path, reader_read_pdf};
 use crate::source::commands::*;
 use crate::source::http::SourceHttp;
 
@@ -30,6 +31,7 @@ mod jm_client;
 mod local_api;
 mod log_hub;
 mod logger;
+mod reader;
 mod responses;
 mod source;
 mod types;
@@ -83,6 +85,10 @@ pub fn run() {
             cleanup_chapter_temp_dirs,
             get_chapter_img_counts,
             open_log_file,
+            reader_open_comic,
+            reader_open_path,
+            reader_read_pdf,
+            reader_close,
             list_sources,
             save_source,
             delete_source,
@@ -134,6 +140,8 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        // 阅读器的`reader://`协议：按会话token给前端提供页面图片与PDF整档
+        .register_asynchronous_uri_scheme_protocol("reader", reader::reader_protocol_handler())
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
             builder.mount_events(app);
@@ -165,6 +173,9 @@ pub fn run() {
 
             let source_http = SourceHttp::new();
             app.manage(source_http);
+
+            // 阅读器会话表(資料夾/CBZ/PDF)，`reader://`协议与reader commands共用
+            app.manage(std::sync::Arc::new(reader::ReaderSessions::new()));
 
             // 本地API：等待前端agentBridge回应的UI请求表 + 运行中服务器的句柄
             app.manage(std::sync::Arc::new(local_api::PendingUiRequests::new()));
