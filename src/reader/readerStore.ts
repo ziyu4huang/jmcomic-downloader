@@ -66,6 +66,48 @@ export const ZOOM_MIN = 0.5
 export const ZOOM_MAX = 4
 export const ZOOM_STEP = 1.25
 
+const PROGRESS_KEY = 'reader.progress.v1'
+
+/** 某本漫画/某个文件的阅读进度(上次看到的页) */
+interface ReaderProgress {
+  pageIndex: number
+  /** 记录时的章节下标(仅展示用，恢复靠pageIndex) */
+  chapterIndex: number
+  updatedAt: number
+}
+
+function loadProgressMap(): Map<string, ReaderProgress> {
+  const map = new Map<string, ReaderProgress>()
+  try {
+    const raw = localStorage.getItem(PROGRESS_KEY)
+    if (raw !== null) {
+      const parsed = JSON.parse(raw) as Record<string, ReaderProgress>
+      for (const [key, value] of Object.entries(parsed)) {
+        if (typeof value?.pageIndex === 'number' && value.pageIndex >= 0) {
+          map.set(key, value)
+        }
+      }
+    }
+  } catch {
+    // 进度读不出来就当没有，不影响打开
+  }
+  return map
+}
+
+function saveProgressValue(key: string, progress: ReaderProgress): void {
+  try {
+    const map = loadProgressMap()
+    map.set(key, progress)
+    const plain: Record<string, ReaderProgress> = {}
+    for (const [entryKey, entryValue] of map) {
+      plain[entryKey] = entryValue
+    }
+    localStorage.setItem(PROGRESS_KEY, JSON.stringify(plain))
+  } catch {
+    // localStorage不可用就放弃持久化，不影响使用
+  }
+}
+
 export const useReaderStore = defineStore('reader', () => {
   const showing = ref<boolean>(false)
   const session = ref<ReaderSessionInfo>()
@@ -85,6 +127,10 @@ export const useReaderStore = defineStore('reader', () => {
   const viewportAspect = ref<number>(1.6)
   /** 缩放倍率(1=适配窗口)，`+`/`-`/`0`快捷键与ctrl+滚轮调它；会话内记住，不持久化 */
   const zoom = ref<number>(1)
+  /** 阅读进度的key：漫画会话是`comic:{id}`，文件夹/CBZ/PDF是`path:{绝对路径}`(见openComic/openPath) */
+  const progressKey = ref<string>()
+  /** 本次会话恢复自哪一页(null=从头开始)，snapshot给自动化工具断言用 */
+  const resumedPageIndex = ref<number>()
   const settings = reactive<ReaderSettings>(loadSettings())
 
   watch(
@@ -98,6 +144,11 @@ export const useReaderStore = defineStore('reader', () => {
     },
     { deep: true },
   )
+
+  // 翻页/跳页时实时记住阅读进度，下次打开自动跳回
+  watch(pageIndex, () => {
+    saveProgress()
+  })
 
   /** PDF的页数后端不知道，由前端pdf.js解析后回填 */
   const pdfPageCount = ref<number>(0)
@@ -171,6 +222,20 @@ export const useReaderStore = defineStore('reader', () => {
     zoom.value = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, value))
   }
 
+  /** 把当前页记到localStorage(记住上次看到哪)，key没定(会话还没开)就不记 */
+  function saveProgress(): void {
+    const key = progressKey.value
+    if (key === undefined || session.value === undefined) {
+      return
+    }
+    saveProgressValue(key, { pageIndex: pageIndex.value, chapterIndex: chapterIndex.value, updatedAt: Date.now() })
+  }
+
+  /** 查某本漫画/文件的已存进度页码 */
+  function loadProgressPage(key: string): number | undefined {
+    return loadProgressMap().get(key)?.pageIndex
+  }
+
   function clearPageState(): void {
     dims.clear()
     pdfUrls.clear()
@@ -179,7 +244,8 @@ export const useReaderStore = defineStore('reader', () => {
     pdfPageCount.value = 0
   }
 
-  async function startSession(info: ReaderSessionInfo): Promise<void> {
+  /** 开会话；`resume`=true(默认)时自动跳回上次看到的页(记住阅读进度) */
+  async function startSession(info: ReaderSessionInfo, resume = true): Promise<void> {
     if (session.value !== undefined) {
       disposeSession(session.value.token)
     }
@@ -187,24 +253,44 @@ export const useReaderStore = defineStore('reader', () => {
     showing.value = true
     pageIndex.value = 0
     zoom.value = 1
+    resumedPageIndex.value = undefined
     clearPageState()
+    let savedPage: number | undefined
+    if (resume && progressKey.value !== undefined) {
+      const key = progressKey.value
+      // PDF的页数要等pdf.js解析完才知道，先把进度页记住，解析后再跳
+      const limit = info.kind === 'pdf' ? Number.POSITIVE_INFINITY : pageCount.value - 1
+      const saved = loadProgressPage(key)
+      if (saved !== undefined && saved > 0) {
+        savedPage = Math.min(saved, limit)
+      }
+    }
     if (info.kind === 'pdf') {
       // PDF要先把整档交给pdf.js解析，拿到页数才能显示
       loading.value = true
       try {
         const { pageCount: count } = await loadPdfInfo(info.token, pdfFileUrl())
         pdfPageCount.value = count
+        if (savedPage !== undefined) {
+          savedPage = Math.min(savedPage, count - 1)
+        }
       } catch (error) {
         errorMessage.value = error instanceof Error ? error.message : String(error)
       } finally {
         loading.value = false
       }
     }
-    void ensurePage(0)
+    if (savedPage !== undefined && savedPage > 0) {
+      pageIndex.value = savedPage
+      resumedPageIndex.value = savedPage
+    }
+    void ensurePage(pageIndex.value)
   }
 
   /** 打开一本已下载的漫画(所有已下载章节连续阅读)，返回失败时的提示文案 */
-  async function openComic(comic: import('../bindings.ts').Comic): Promise<string | undefined> {
+  async function openComic(comic: import('../bindings.ts').Comic, opts?: { resume?: boolean }): Promise<string | undefined> {
+    // 进度按漫画ID记(重命名/换下载目录也能接上)
+    progressKey.value = `comic:${comic.id}`
     // 章节顺序复用章节详情面板的编号排序规则(旧到新=编号升序，新到旧=编号降序)，
     // 不借用过滤(阅读器要全部已下载章节，包括番外)
     const sortMode = settings.newestFirst ? 'numberDesc' : 'numberAsc'
@@ -215,13 +301,14 @@ export const useReaderStore = defineStore('reader', () => {
       return `${result.error.err_title}：${result.error.message}`
     }
     currentComic.value = comic
-    await startSession(result.data)
+    await startSession(result.data, opts?.resume !== false)
     return undefined
   }
 
   /** 打开文件夹/CBZ/PDF，返回失败时的提示文案 */
   async function openPath(path: string): Promise<string | undefined> {
     currentComic.value = undefined
+    progressKey.value = `path:${path}`
     const result = await commands.readerOpenPath(path)
     if (result.status === 'error') {
       return `${result.error.err_title}：${result.error.message}`
@@ -232,11 +319,14 @@ export const useReaderStore = defineStore('reader', () => {
 
   function close(): void {
     showing.value = false
+    // 关之前把最后位置记下来(平时翻页时已实时记，这是兜底)
+    saveProgress()
     if (session.value !== undefined) {
       disposeSession(session.value.token)
       session.value = undefined
     }
     currentComic.value = undefined
+    progressKey.value = undefined
     clearPageState()
   }
 
@@ -277,7 +367,8 @@ export const useReaderStore = defineStore('reader', () => {
       return
     }
     const currentChapterTitle = sessionInfo.chapters[chapterIndex.value]?.title
-    await openComic(currentComic.value)
+    // 重开时不恢复上次进度页(那是旧顺序下的页码)，下面用goToChapter把位置导到同章节
+    await openComic(currentComic.value, { resume: false })
     if (currentChapterTitle !== undefined) {
       const index = session.value?.chapters.findIndex((chapter) => chapter.title === currentChapterTitle) ?? -1
       if (index >= 0) {
@@ -362,6 +453,8 @@ export const useReaderStore = defineStore('reader', () => {
       autoHide: settings.autoHide,
       /** 当前缩放倍率(1=适配窗口) */
       zoom: zoom.value,
+      /** 本次会话恢复自哪一页(0基；null=从头开始看) */
+      resumedPageIndex: resumedPageIndex.value ?? null,
       chapterIndex: chapters === undefined ? null : chapterIndex.value,
       chapterCount: chapters?.length ?? 0,
       chapterTitle: chapters !== undefined && chapters.length > 0 ? chapters[chapterIndex.value]?.title ?? null : null,

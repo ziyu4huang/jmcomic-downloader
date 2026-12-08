@@ -162,7 +162,7 @@ curl -s -X POST -H "$AUTH" -H 'Content-Type: application/json' \
 
 `chapterType`把混排的单行本(第N卷/Vol.N)与连载话(第N話)分开显示：`volume`只看单行本、`episode`只看连载话、`all`全显。下载/导出与全选都作用于当前`visibleCount`个章节。
 
-`reader`是阅读器的状态快照：`{showing, kind, title, pageCount, pageIndex, spreadMode, spreadIndex, spreadCount, direction, animation, newestFirst, autoHide, zoom, chapterIndex, chapterCount, chapterTitle, measuredPageCount, errorMessage}`。`kind` ∈ folder/cbz/pdf(文件夹来源含「整本漫画按章节摊平」与「打开单个文件夹」)。`chapterTitle`是当前阅读的章节标题；`newestFirst`是章节排序(漫画会话新到旧=true)；`autoHide`是工具栏自动隐藏开关；`zoom`是缩放倍率(1=适配窗口)。`measuredPageCount`是已量到尺寸的页数，大于0说明页面图片真的载入成功了(自动化测试的断言点)；`errorMessage`非null表示打开或渲染失败。阅读器开启时还能用`readerGoto`/`readerSet`控制，`closeReader`或`closeDialog {name:"reader"}`关闭。
+`reader`是阅读器的状态快照：`{showing, kind, title, pageCount, pageIndex, spreadMode, spreadIndex, spreadCount, direction, animation, newestFirst, autoHide, zoom, resumedPageIndex, chapterIndex, chapterCount, chapterTitle, measuredPageCount, errorMessage}`。`kind` ∈ folder/cbz/pdf(文件夹来源含「整本漫画按章节摊平」与「打开单个文件夹」)。`chapterTitle`是当前阅读的章节标题；`newestFirst`是章节排序(漫画会话新到旧=true)；`autoHide`是工具栏自动隐藏开关；`zoom`是缩放倍率(1=适配窗口)；`resumedPageIndex`是本次打开自动恢复到的页码(null=从头开始)——阅读进度按漫画ID/文件路径自动记住，重开同一本会跳回上次看到的地方。`measuredPageCount`是已量到尺寸的页数，大于0说明页面图片真的载入成功了(自动化测试的断言点)；`errorMessage`非null表示打开或渲染失败。阅读器开启时还能用`readerGoto`/`readerSet`控制，`closeReader`或`closeDialog {name:"reader"}`关闭。
 
 成功返回`{"ok":true,"data":{...}}`；前端执行失败返回HTTP 400 + `{"ok":false,"message":"..."}`。
 
