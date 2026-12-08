@@ -266,8 +266,8 @@ async function handleAction(action: string, args: unknown): Promise<JsonValue> {
       return readerStore.snapshot()
     }
     case 'readerSet': {
-      // 改阅读设置：direction ∈ rtl/ltr，spread ∈ auto/single/double，animation/newestFirst是布尔值
-      // newestFirst只对漫画会话生效，切换时会重开会话并保留当前章节
+      // 改阅读设置：direction ∈ rtl/ltr，spread ∈ auto/single/double，animation/newestFirst/autoHide是布尔值
+      // newestFirst只对漫画会话生效，切换时会重开会话并保留当前章节；zoom是0.5~4的缩放倍率(1=适配窗口)
       const readerStore = useReaderStore()
       const directionValue = parsed['direction']
       if (directionValue !== undefined) {
@@ -296,6 +296,20 @@ async function handleAction(action: string, args: unknown): Promise<JsonValue> {
           throw new Error('参数`newestFirst`必须是布尔值')
         }
         await readerStore.setChapterSort(newestFirstValue)
+      }
+      const autoHideValue = parsed['autoHide']
+      if (autoHideValue !== undefined) {
+        if (typeof autoHideValue !== 'boolean') {
+          throw new Error('参数`autoHide`必须是布尔值')
+        }
+        readerStore.settings.autoHide = autoHideValue
+      }
+      const zoomValue = parsed['zoom']
+      if (zoomValue !== undefined) {
+        if (typeof zoomValue !== 'number' || !Number.isFinite(zoomValue) || zoomValue < 0.5 || zoomValue > 4) {
+          throw new Error('参数`zoom`必须是0.5~4的数字(1=适配窗口)')
+        }
+        readerStore.setZoom(zoomValue)
       }
       return readerStore.snapshot()
     }

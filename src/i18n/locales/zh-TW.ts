@@ -500,6 +500,10 @@ const zhTW: typeof zhCN = {
       ltr: '歐美·右翻',
     },
     animation: '翻頁動畫',
+    autoHide: '自動隱藏工具列',
+    zoomIn: '放大（快捷鍵 +）',
+    zoomOut: '縮小（快捷鍵 -）',
+    zoomReset: '重置縮放（快捷鍵 0；也可 Ctrl+滾輪）',
     chapter: '章節',
     sort: {
       label: '章節排序',

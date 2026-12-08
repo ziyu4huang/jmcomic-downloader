@@ -501,6 +501,10 @@ const en: typeof zhCN = {
       ltr: 'Western (left-to-right)',
     },
     animation: 'Page flip animation',
+    autoHide: 'Auto-hide toolbar',
+    zoomIn: 'Zoom in (shortcut +)',
+    zoomOut: 'Zoom out (shortcut -)',
+    zoomReset: 'Reset zoom (shortcut 0; or Ctrl+wheel)',
     chapter: 'Chapter',
     sort: {
       label: 'Chapter order',

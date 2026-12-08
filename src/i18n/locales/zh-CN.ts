@@ -498,6 +498,10 @@ const zhCN = {
       ltr: '欧美·右翻',
     },
     animation: '翻页动画',
+    autoHide: '自动隐藏工具栏',
+    zoomIn: '放大（快捷键 +）',
+    zoomOut: '缩小（快捷键 -）',
+    zoomReset: '重置缩放（快捷键 0；也可 Ctrl+滚轮）',
     chapter: '章节',
     sort: {
       label: '章节排序',

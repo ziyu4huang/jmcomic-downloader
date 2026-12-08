@@ -22,12 +22,20 @@ export interface ReaderSettings {
   animation: boolean
   /** 章节排序：true=新到旧(最新章节先读)，false=旧到新 */
   newestFirst: boolean
+  /** 几秒没有操作就自动隐藏工具栏(动一下鼠标就回来)，关闭按钮始终可见 */
+  autoHide: boolean
 }
 
 const SETTINGS_KEY = 'reader.settings.v1'
 
 function loadSettings(): ReaderSettings {
-  const fallback: ReaderSettings = { direction: 'rtl', spread: 'auto', animation: true, newestFirst: false }
+  const fallback: ReaderSettings = {
+    direction: 'rtl',
+    spread: 'auto',
+    animation: true,
+    newestFirst: false,
+    autoHide: true,
+  }
   try {
     const raw = localStorage.getItem(SETTINGS_KEY)
     if (raw === null) {
@@ -39,6 +47,7 @@ function loadSettings(): ReaderSettings {
       spread: parsed.spread === 'single' || parsed.spread === 'double' ? parsed.spread : 'auto',
       animation: parsed.animation !== false,
       newestFirst: parsed.newestFirst === true,
+      autoHide: parsed.autoHide !== false,
     }
   } catch {
     return fallback
@@ -51,6 +60,11 @@ export function readerSchemeUrl(token: string, suffix: string): string {
   const origin = isMac ? 'reader://localhost' : 'http://reader.localhost'
   return `${origin}/${token}${suffix}`
 }
+
+/** 缩放范围与单步倍率(快捷键每次×ZOOM_STEP) */
+export const ZOOM_MIN = 0.5
+export const ZOOM_MAX = 4
+export const ZOOM_STEP = 1.25
 
 export const useReaderStore = defineStore('reader', () => {
   const showing = ref<boolean>(false)
@@ -69,6 +83,8 @@ export const useReaderStore = defineStore('reader', () => {
   const loading = ref<boolean>(false)
   /** 窗口宽高比，由overlay的ResizeObserver回填，auto双页模式靠它判断 */
   const viewportAspect = ref<number>(1.6)
+  /** 缩放倍率(1=适配窗口)，`+`/`-`/`0`快捷键与ctrl+滚轮调它；会话内记住，不持久化 */
+  const zoom = ref<number>(1)
   const settings = reactive<ReaderSettings>(loadSettings())
 
   watch(
@@ -150,6 +166,11 @@ export const useReaderStore = defineStore('reader', () => {
     void commands.readerClose(token)
   }
 
+  /** 设置缩放倍率(1=适配窗口)，夹在[ZOOM_MIN, ZOOM_MAX]内 */
+  function setZoom(value: number): void {
+    zoom.value = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, value))
+  }
+
   function clearPageState(): void {
     dims.clear()
     pdfUrls.clear()
@@ -165,6 +186,7 @@ export const useReaderStore = defineStore('reader', () => {
     session.value = info
     showing.value = true
     pageIndex.value = 0
+    zoom.value = 1
     clearPageState()
     if (info.kind === 'pdf') {
       // PDF要先把整档交给pdf.js解析，拿到页数才能显示
@@ -337,6 +359,9 @@ export const useReaderStore = defineStore('reader', () => {
       direction: settings.direction,
       animation: settings.animation,
       newestFirst: settings.newestFirst,
+      autoHide: settings.autoHide,
+      /** 当前缩放倍率(1=适配窗口) */
+      zoom: zoom.value,
       chapterIndex: chapters === undefined ? null : chapterIndex.value,
       chapterCount: chapters?.length ?? 0,
       chapterTitle: chapters !== undefined && chapters.length > 0 ? chapters[chapterIndex.value]?.title ?? null : null,
@@ -356,6 +381,7 @@ export const useReaderStore = defineStore('reader', () => {
     loading,
     viewportAspect,
     settings,
+    zoom,
     pageCount,
     doubleEffective,
     spreads,
@@ -365,6 +391,7 @@ export const useReaderStore = defineStore('reader', () => {
     pageUrl,
     pageDim,
     setPageDim,
+    setZoom,
     startSession,
     openComic,
     openPath,

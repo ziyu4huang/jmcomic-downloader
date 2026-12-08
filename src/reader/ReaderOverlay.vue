@@ -9,10 +9,12 @@ import {
   PhCaretDoubleRight,
   PhFilePlus,
   PhFolderPlus,
+  PhMagnifyingGlassPlus,
+  PhMagnifyingGlassMinus,
   PhX,
 } from '@phosphor-icons/vue'
 import { open as openFileDialog } from '@tauri-apps/plugin-dialog'
-import { useReaderStore, type ReaderDirection, type ReaderSpreadMode } from './readerStore.ts'
+import { useReaderStore, ZOOM_STEP, type ReaderDirection, type ReaderSpreadMode } from './readerStore.ts'
 import { spreadDisplay, type Spread } from './spread.ts'
 import PageImg from './PageImg.vue'
 import { registerAgentDialog } from '../agent/dialogRegistry.ts'
@@ -73,7 +75,7 @@ function displayOf(spreadIndex: number): { left: number | undefined; right: numb
   return spreadDisplay(spread, direction.value)
 }
 
-/** 把当前跨页fit进窗口：书本与每一半的像素尺寸(scale=像素/原始像素) */
+/** 把当前跨页fit进窗口再乘上缩放倍率：书本与每一半的像素尺寸(scale=像素/原始像素)。zoom>1时靠平移看被裁掉的部分 */
 const fitModel = computed<
   | null
   | { mode: 'single'; bookW: number; bookH: number; scale: number }
@@ -89,14 +91,14 @@ const fitModel = computed<
   const availHInner = Math.max(availH - margin * 2, 50)
   if (!store.doubleEffective) {
     const dim = dimOf(store.pageIndex)
-    const scale = Math.min(availWInner / dim.width, availHInner / dim.height)
+    const scale = (Math.min(availWInner / dim.width, availHInner / dim.height)) * store.zoom
     return { mode: 'single', bookW: dim.width * scale, bookH: dim.height * scale, scale }
   }
   const cur = displayOf(store.spreadIndex)
   const leftDim = dimOf(cur.left)
   const rightDim = dimOf(cur.right)
   const height = Math.max(leftDim.height, rightDim.height)
-  const scale = Math.min(availWInner / (leftDim.width + rightDim.width), availHInner / height)
+  const scale = (Math.min(availWInner / (leftDim.width + rightDim.width), availHInner / height)) * store.zoom
   return {
     mode: 'double',
     bookW: (leftDim.width + rightDim.width) * scale,
@@ -257,10 +259,112 @@ const canNext = computed(() => store.spreadIndex < store.spreads.length - 1)
 
 function next(): void {
   startFlip(1)
+  resetPan()
 }
 function prev(): void {
   startFlip(-1)
+  resetPan()
 }
+
+// ---------- 缩放与平移 ----------
+
+/** 平移偏移(zoom>1时书比窗口大，拖动看被裁掉的部分)，翻页/缩放变化时归零 */
+const panX = ref<number>(0)
+const panY = ref<number>(0)
+
+function resetPan(): void {
+  panX.value = 0
+  panY.value = 0
+}
+
+/** 书允许平移的范围：超出窗口的部分的一半再放宽一点，保证边缘能贴到窗口边 */
+function clampPan(): void {
+  const geometry = fitModel.value
+  if (geometry === null) {
+    resetPan()
+    return
+  }
+  const maxX = Math.max(0, (geometry.bookW - areaW.value) / 2 + 24)
+  const maxY = Math.max(0, (geometry.bookH - areaH.value) / 2 + 24)
+  panX.value = Math.min(maxX, Math.max(-maxX, panX.value))
+  panY.value = Math.min(maxY, Math.max(-maxY, panY.value))
+}
+
+function zoomIn(): void {
+  store.setZoom(store.zoom * ZOOM_STEP)
+  resetPan()
+}
+function zoomOut(): void {
+  store.setZoom(store.zoom / ZOOM_STEP)
+  resetPan()
+}
+function zoomReset(): void {
+  store.setZoom(1)
+  resetPan()
+}
+
+watch(
+  () => store.zoom,
+  () => {
+    clampPan()
+  },
+)
+watch(
+  () => store.spreadIndex,
+  () => {
+    resetPan()
+  },
+)
+
+const zoomPercentText = computed(() => `${Math.round(store.zoom * 100)}%`)
+
+// ---------- 工具栏显隐(自动隐藏) ----------
+
+const controlsVisible = ref<boolean>(true)
+const toolbarHover = ref<boolean>(false)
+const toolbarRef = ref<HTMLDivElement>()
+/** 工具栏实际高度(窄窗口会折行)，书区用padding-top让位，图片就不会被盖住 */
+const toolbarHeight = ref<number>(0)
+const AUTO_HIDE_MS = 2600
+
+let controlsTimer: number | undefined
+
+function armControlsTimer(): void {
+  window.clearTimeout(controlsTimer)
+  if (!store.settings.autoHide || toolbarHover.value) {
+    return
+  }
+  controlsTimer = window.setTimeout(() => {
+    controlsVisible.value = false
+  }, AUTO_HIDE_MS)
+}
+
+function showControls(): void {
+  controlsVisible.value = true
+  armControlsTimer()
+}
+
+function onOverlayMouseMove(): void {
+  showControls()
+}
+
+/** 鼠标离开工具栏：恢复无操作计时 */
+function onToolbarLeave(): void {
+  toolbarHover.value = false
+  armControlsTimer()
+}
+
+watch(
+  () => store.settings.autoHide,
+  (enabled) => {
+    if (enabled) {
+      armControlsTimer()
+    } else {
+      window.clearTimeout(controlsTimer)
+      controlsVisible.value = true
+    }
+  },
+)
 
 // ---------- 工具栏 ----------
 
@@ -323,11 +427,47 @@ function toggleFullscreen(): void {
   }
 }
 
-// ---------- 交互：点击翻页区/滚轮/键盘 ----------
+// ---------- 交互：点击翻页区/拖拽平移/滚轮/键盘 ----------
 
 const AREA_FLIP_BAND_RATIO = 0.22
+/** 指针位移超过这个值算拖拽平移，不算点击翻页 */
+const DRAG_THRESHOLD = 5
 
-function onAreaClick(event: MouseEvent): void {
+let dragStart: { x: number; y: number; panX: number; panY: number } | null = null
+let dragging = false
+
+function onAreaPointerDown(event: PointerEvent): void {
+  if (event.button !== 0) {
+    return
+  }
+  dragStart = { x: event.clientX, y: event.clientY, panX: panX.value, panY: panY.value }
+  dragging = false
+  // 捕获指针：拖到书区外松手也能收到pointerup
+  ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+}
+
+function onAreaPointerMove(event: PointerEvent): void {
+  if (dragStart === null) {
+    return
+  }
+  const dx = event.clientX - dragStart.x
+  const dy = event.clientY - dragStart.y
+  if (!dragging && Math.hypot(dx, dy) < DRAG_THRESHOLD) {
+    return
+  }
+  dragging = true
+  panX.value = dragStart.panX + dx
+  panY.value = dragStart.panY + dy
+  clampPan()
+}
+
+function onAreaPointerUp(event: PointerEvent): void {
+  const wasDrag = dragging
+  dragStart = null
+  dragging = false
+  if (wasDrag) {
+    return
+  }
   const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
   const ratio = (event.clientX - rect.left) / Math.max(rect.width, 1)
   if (ratio < AREA_FLIP_BAND_RATIO) {
@@ -341,6 +481,14 @@ function onAreaClick(event: MouseEvent): void {
 let lastWheelTime = 0
 
 function onWheel(event: WheelEvent): void {
+  // ctrl/cmd+滚轮(mac触控板双指捏合也是ctrl+wheel)=缩放
+  if (event.ctrlKey || event.metaKey) {
+    event.preventDefault()
+    const factor = event.deltaY > 0 ? 1 / ZOOM_STEP : ZOOM_STEP
+    store.setZoom(store.zoom * factor)
+    resetPan()
+    return
+  }
   const now = Date.now()
   if (now - lastWheelTime < 220 || Math.abs(event.deltaY) < 8) {
     return
@@ -375,6 +523,17 @@ function onKeydown(event: KeyboardEvent): void {
       event.preventDefault()
       event.shiftKey ? prev() : next()
       break
+    case '+':
+    case '=':
+      zoomIn()
+      break
+    case '-':
+    case '_':
+      zoomOut()
+      break
+    case '0':
+      zoomReset()
+      break
     case 'Home':
       store.goToSpread(0)
       break
@@ -393,11 +552,20 @@ function onFullscreenChange(): void {
 // ---------- 生命周期与观察 ----------
 
 let resizeObserver: ResizeObserver | undefined
+let toolbarObserver: ResizeObserver | undefined
 
 watch(areaRef, (element) => {
   resizeObserver?.disconnect()
   if (element !== undefined && element !== null) {
     resizeObserver?.observe(element)
+  }
+})
+
+/** 量工具栏实际高度(窄窗口会折行)，书区padding-top让它让位，图就不被盖住 */
+watch(toolbarRef, (element) => {
+  toolbarObserver?.disconnect()
+  if (element !== undefined && element !== null) {
+    toolbarObserver?.observe(element)
   }
 })
 
@@ -437,8 +605,11 @@ watch(
   (isShowing) => {
     if (isShowing) {
       window.addEventListener('keydown', onKeydown)
+      showControls()
     } else {
       window.removeEventListener('keydown', onKeydown)
+      window.clearTimeout(controlsTimer)
+      controlsVisible.value = true
     }
   },
   { immediate: true },
@@ -454,6 +625,12 @@ onMounted(() => {
     areaH.value = rect.height
     store.viewportAspect = rect.width / Math.max(rect.height, 1)
   })
+  toolbarObserver = new ResizeObserver((entries) => {
+    const height = entries[0]?.contentRect.height
+    if (height !== undefined && height > 0) {
+      toolbarHeight.value = height
+    }
+  })
   document.addEventListener('fullscreenchange', onFullscreenChange)
 })
 
@@ -461,6 +638,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
   document.removeEventListener('fullscreenchange', onFullscreenChange)
   resizeObserver?.disconnect()
+  toolbarObserver?.disconnect()
+  window.clearTimeout(controlsTimer)
   if (flipFallbackTimer !== undefined) {
     window.clearTimeout(flipFallbackTimer)
   }
@@ -469,9 +648,27 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport to="body">
-    <div v-if="store.showing" ref="overlayRef" class="reader-overlay">
-      <!-- 书区：点击左右条带翻页，双击全屏，滚轮翻页 -->
-      <div ref="areaRef" class="book-area" @click="onAreaClick" @wheel="onWheel" @dblclick="toggleFullscreen">
+    <div v-if="store.showing" ref="overlayRef" class="reader-overlay" @mousemove="onOverlayMouseMove">
+      <!-- 常驻关闭按钮：工具栏自动隐藏时它仍然可见，明显可点 -->
+      <button
+        class="close-fab"
+        :aria-label="t('reader.close')"
+        :title="t('reader.close')"
+        @click.stop="store.close()">
+        <n-icon :size="22"><PhX /></n-icon>
+      </button>
+      <!-- 书区：点击左右条带翻页，拖拽平移(zoom>1)，双击全屏，滚轮翻页，ctrl/cmd+滚轮缩放；
+           工具栏显示时书区用padding-top让位，图片缩一下但不被工具栏盖住 -->
+      <div
+        ref="areaRef"
+        class="book-area"
+        :class="{ 'area-idle': !controlsVisible }"
+        :style="{ paddingTop: controlsVisible ? `${toolbarHeight + 8}px` : '0px' }"
+        @pointerdown="onAreaPointerDown"
+        @pointermove="onAreaPointerMove"
+        @pointerup="onAreaPointerUp"
+        @wheel="onWheel"
+        @dblclick="toggleFullscreen">
         <div v-if="store.errorMessage !== undefined" class="reader-center">
           <span class="reader-error">{{ store.errorMessage }}</span>
           <n-button size="small" @click.stop="store.close()">{{ t('reader.close') }}</n-button>
@@ -483,7 +680,11 @@ onBeforeUnmount(() => {
         <div
           v-else-if="fitModel !== null"
           class="book"
-          :style="{ width: `${fitModel.bookW}px`, height: `${fitModel.bookH}px` }">
+          :style="{
+            width: `${fitModel.bookW}px`,
+            height: `${fitModel.bookH}px`,
+            transform: `translate(${panX}px, ${panY}px)`,
+          }">
           <!-- 双页 -->
           <template v-if="fitModel.mode === 'double'">
             <div class="half half-left" :style="{ width: `${fitModel.leftW}px` }">
@@ -542,11 +743,16 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <!-- 工具栏 -->
-      <div class="toolbar" @click.stop @wheel.stop @dblclick.stop>
-        <n-button quaternary circle size="small" :aria-label="t('reader.close')" @click="store.close()">
-          <n-icon><PhX /></n-icon>
-        </n-button>
+      <!-- 工具栏：无操作几秒后自动滑出隐藏(可关)，鼠标动一下就回来；关闭按钮在右上角常驻 -->
+      <div
+        ref="toolbarRef"
+        class="toolbar"
+        :class="{ 'toolbar-hidden': !controlsVisible }"
+        @click.stop
+        @wheel.stop
+        @dblclick.stop
+        @mouseenter="toolbarHover = true"
+        @mouseleave="onToolbarLeave">
         <span class="toolbar-title" :title="store.session?.title ?? ''">{{ store.session?.title }}</span>
         <n-select
           v-if="(store.session?.chapters.length ?? 0) > 1"
@@ -601,6 +807,18 @@ onBeforeUnmount(() => {
           </n-icon>
         </n-button>
         <span class="indicator">{{ indicatorText }}</span>
+        <span class="zoom-group">
+          <n-button quaternary circle size="small" :aria-label="t('reader.zoomOut')" @click="zoomOut">
+            <n-icon><PhMagnifyingGlassMinus /></n-icon>
+          </n-button>
+          <!-- 点百分比数字=重置回适配窗口(快捷键0) -->
+          <button class="zoom-value" :title="t('reader.zoomReset')" @click="zoomReset">
+            {{ zoomPercentText }}
+          </button>
+          <n-button quaternary circle size="small" :aria-label="t('reader.zoomIn')" @click="zoomIn">
+            <n-icon><PhMagnifyingGlassPlus /></n-icon>
+          </n-button>
+        </span>
         <n-radio-group
           size="small"
           :value="store.settings.direction"
@@ -625,6 +843,14 @@ onBeforeUnmount(() => {
           :aria-label="t('reader.animation')"
           @update:checked="(checked: boolean) => (store.settings.animation = checked)">
           {{ t('reader.animation') }}
+        </n-checkbox>
+        <n-checkbox
+          size="small"
+          class="toolbar-check"
+          :checked="store.settings.autoHide"
+          :aria-label="t('reader.autoHide')"
+          @update:checked="(checked: boolean) => (store.settings.autoHide = checked)">
+          {{ t('reader.autoHide') }}
         </n-checkbox>
         <n-button quaternary size="small" @click="pickFile">
           <template #icon>
@@ -672,6 +898,45 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   background: radial-gradient(ellipse at center, #23242a 0%, #101114 70%);
+  /* 工具栏显示/隐藏时书区平滑缩放让位，图片不会被工具栏盖住 */
+  transition: padding-top 260ms ease;
+}
+
+/* 自动隐藏后的阅读态：连鼠标光标一起藏，动一下鼠标就恢复 */
+.area-idle {
+  cursor: none;
+}
+
+/* 常驻关闭按钮：不随工具栏隐藏，大尺寸高对比，一眼能找到 */
+.close-fab {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 30;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  background: rgba(18, 19, 24, 0.9);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.5);
+  transition:
+    background 160ms ease,
+    transform 160ms ease;
+}
+
+.close-fab:hover {
+  background: #e5484d;
+  border-color: #ff8a8d;
+  transform: scale(1.07);
+}
+
+.close-fab:active {
+  transform: scale(0.95);
 }
 
 .reader-center {
@@ -785,14 +1050,26 @@ onBeforeUnmount(() => {
   top: 0;
   left: 0;
   right: 0;
+  z-index: 20;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
-  padding: 6px 10px;
-  background: rgba(16, 17, 20, 0.82);
+  padding: 6px 58px 6px 10px;
+  background: rgba(10, 11, 14, 0.93);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
   backdrop-filter: blur(8px);
-  color: #e8eaef;
+  color: #f4f5f9;
+  transition:
+    transform 260ms ease,
+    opacity 260ms ease;
+}
+
+/* 自动隐藏：滑出屏幕外；DOM保留让高度量测继续有效，pointer-events放行书区 */
+.toolbar-hidden {
+  transform: translateY(-110%);
+  opacity: 0;
+  pointer-events: none;
 }
 
 .toolbar-title {
@@ -802,6 +1079,8 @@ onBeforeUnmount(() => {
   text-overflow: ellipsis;
   font-size: 13px;
   font-weight: 600;
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
 }
 
 .chapter-select {
@@ -815,10 +1094,37 @@ onBeforeUnmount(() => {
 
 .indicator {
   font-size: 12px;
+  font-weight: 600;
   white-space: nowrap;
-  color: #b9bcc4;
+  color: #f4f5f9;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
   min-width: 96px;
   text-align: center;
+}
+
+.zoom-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* 点百分比数字重置缩放，真button保证可自动化/读屏点击 */
+.zoom-value {
+  border: none;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 4px;
+  color: #f4f5f9;
+  font-size: 12px;
+  font-weight: 600;
+  min-width: 48px;
+  padding: 3px 6px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.zoom-value:hover {
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
 }
 
 .toolbar-check {
