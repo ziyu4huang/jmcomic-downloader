@@ -185,6 +185,41 @@ export const fetchBridge: HttpBridge = async (_sourceId, request) => {
   }
 }
 
+/**
+ * 模拟Rust端reqwest的cookie jar: 每个漫画源一个jar，响应的set-cookie存进去，发请求时自动带上。
+ * 与reqwest一致——请求已经手动带了cookie头时jar不再插值(手动值就是最终值)。
+ * 依赖cookie的站点(例如带反爬挑战的)必须经过它，否则测试行为与app不一致
+ */
+export function createJarBridge(inner: HttpBridge = countingBridge): HttpBridge {
+  const jars = new Map<string, Map<string, string>>()
+  return async (sourceId, request) => {
+    const jar = jars.get(sourceId) ?? new Map<string, string>()
+    jars.set(sourceId, jar)
+    const headers = { ...request.headers }
+    if (headers.cookie === undefined && jar.size > 0) {
+      headers.cookie = [...jar].map(([key, value]) => `${key}=${value}`).join('; ')
+    }
+    const result = await inner(sourceId, { ...request, headers })
+    if (result.ok) {
+      for (const cookie of (result.response.headers['set-cookie'] ?? '').split('\n')) {
+        // Max-Age=0是删除cookie
+        const [pair, ...attributes] = cookie.split(';')
+        const index = pair.indexOf('=')
+        if (index <= 0) {
+          continue
+        }
+        const name = pair.slice(0, index).trim()
+        if (attributes.some((attribute) => attribute.trim() === 'Max-Age=0')) {
+          jar.delete(name)
+        } else {
+          jar.set(name, pair.slice(index + 1).trim())
+        }
+      }
+    }
+    return result
+  }
+}
+
 // region 模拟网站
 
 export const SIGN_API_KEY = 'test-api-key'

@@ -364,66 +364,60 @@ function chapterPageUrls(ctx, chapterId) {
 }
 
 /**
- * 带反爬挑战的GET: 403时解开工作量证明(PoW)挑战后重试
+ * 带反爬挑战的GET。流程与浏览器完全一致，cookie全部交给app的cookie jar收发:
+ *   ① GET → 403，响应种下会话cookie(`__Host-gk_browser_*`)并给出工作量证明(PoW)挑战
+ *   ② 算出nonce，带着会话cookie去verify → 通过后响应再种下通行cookie(`__Host-gk_clearance_*`，全站有效约1小时)
+ *   ③ 重新GET，jar里的两颗cookie一起带上 → 放行；之后一小时内的请求都直接通过
  *
- * 挑战的ticket与403响应种下的会话cookie(`__Host-gk_*`)绑定，verify必须原样带上那颗cookie，
- * 否则服务器以`binding_mismatch`拒绝。app的cookie jar只有一份，并发请求各自403时
- * 新的Set-Cookie会覆盖旧的，靠jar带cookie必然带错——所以这里完全绕开jar：
- * 自己记挑战会话cookie(verify用)和通过后的通行cookie(后续请求用)，手动放在请求头里
- * (reqwest对已有cookie头的请求不会再从jar插值，手动值就是最终值)。
+ * 注意不能手动写cookie请求头: 模板手动带了cookie头时，app的http客户端(reqwest)就不会再从jar里补cookie，
+ * 通行cookie送不出去，表现为verify通过了但后续请求仍然403。
  *
- * 并发时用互斥锁串行解挑战: 第一个解开并把通行cookie记下来，其余等锁放开后
- * 带着通行cookie重试直接放行，不会各自去解造成互踩。
+ * 整个流程排成一条队列串行执行。同一个会话每次403都会换发新的挑战，而verify必须带着
+ * 发挑战时的那颗会话cookie、解当前的挑战，所以并发请求各自403时会在jar上交错
+ * (会话cookie被后到的覆盖、挑战被替换)而得到`binding_mismatch`。串行之后jar的状态机
+ * 像浏览器一样逐步演进: 第一个请求解开挑战，排在后面的请求带着通行cookie直接通过。
  */
-let challengeSolver = null
-/** 通过挑战后拿到的通行cookie(名字以__Host-gk_开头的`名=值`片段)，后续请求原样带上 */
-let passedCookie = null
+let gateQueue = Promise.resolve()
 
-async function solveChallengeExclusively(ctx, failedResp) {
-  if (challengeSolver === null) {
-    challengeSolver = solveChallenge(ctx, failedResp).finally(() => {
-      challengeSolver = null
-    })
-  }
-  return challengeSolver
-}
-
-/** 从响应头提取gatekeeper挑战会话cookie的`名=值`片段(名字以`__Host-gk_`开头) */
-function challengeCookieOf(resp) {
-  const setCookie = resp.headers['set-cookie']
-  if (setCookie === undefined) {
-    return null
-  }
-  for (const part of setCookie.split('\n')) {
-    const pair = part.split(';')[0].trim()
-    if (pair.startsWith('__Host-gk_')) {
-      return pair
-    }
-  }
-  return null
+/** 把任务排到队尾执行(前一个无论成败都放行下一个)，返回任务自己的结果 */
+function enqueue(task) {
+  const run = gateQueue.then(task, task)
+  gateQueue = run.then(
+    () => undefined,
+    () => undefined,
+  )
+  return run
 }
 
 async function gkFetch(ctx, url) {
-  for (let attempt = 0; ; attempt++) {
-    const headers = { 'user-agent': USER_AGENT, accept: 'text/html,application/xhtml+xml' }
-    if (passedCookie !== null) {
-      // 手动带通行cookie: 已有cookie头时reqwest的jar不会再插值，避免jar里的旧值捣乱
-      headers.cookie = passedCookie
-    }
-    const resp = await ctx.http.get(url, { headers })
-    if (resp.status !== 403) {
-      checkStatus(resp, url)
-      return resp
-    }
-    if (attempt >= 3) {
-      checkStatus(resp, url)
-      return resp
-    }
-    await solveChallengeExclusively(ctx, resp)
-    // 站点侧通行凭证的生效有延迟且不稳定(实测verify通过后立刻重试可能仍403，过一会儿又通过)，
-    // 带退避重试把请求分散到时间里，命中已放行状态的概率更大
-    await ctx.sleep([2000, 5000, 10000][attempt])
+  return enqueue(() => gkFetchSerial(ctx, url))
+}
+
+async function gkFetchSerial(ctx, url) {
+  let resp = await gatedGet(ctx, url)
+  // 最多解3轮: verify被拒多半是挑战过期或被替换，重新取一个再解
+  for (let attempt = 0; isChallenge(resp) && attempt < 3; attempt++) {
+    await solveChallenge(ctx, resp)
+    resp = await gatedGet(ctx, url)
   }
+  checkStatus(resp, url)
+  return resp
+}
+
+async function gatedGet(ctx, url) {
+  return ctx.http.get(url, { headers: { 'user-agent': USER_AGENT, accept: 'text/html,application/xhtml+xml' } })
+}
+
+/** 403且确实是gatekeeper的反爬挑战(别的403例如Cloudflare的拦截不算，原样交给调用方报错) */
+function isChallenge(resp) {
+  if (resp.status !== 403) {
+    return false
+  }
+  if (resp.headers['x-gatekeeper-challenge'] !== undefined) {
+    return true
+  }
+  const body = resp.text()
+  return body.includes('challengeId:') || body.includes('"challenge_required"')
 }
 
 function checkStatus(resp, url) {
@@ -432,7 +426,7 @@ function checkStatus(resp, url) {
   }
 }
 
-/** 解开403的反爬挑战 */
+/** 解开403的反爬挑战；挑战过期/被替换这类临时失败不抛错，由调用方重新取挑战再解 */
 async function solveChallenge(ctx, failedResp) {
   let html = failedResp.text().trim()
   // 有的403直接返回挑战页面，有的返回JSON，里面带挑战页面的地址
@@ -442,9 +436,7 @@ async function solveChallenge(ctx, failedResp) {
       throw new Error(`访问被拒绝(403): ${JSON.stringify(pointer).slice(0, 200)}`)
     }
     ctx.log('403返回JSON指针形式，获取挑战页面')
-    const page = await ctx.http.get(new URL(pointer.challenge_url, failedResp.url).href, {
-      headers: { 'user-agent': USER_AGENT, accept: 'text/html' },
-    })
+    const page = await gatedGet(ctx, new URL(pointer.challenge_url, failedResp.url).href)
     if (page.status !== 200) {
       throw new Error(`获取反爬挑战页面失败，状态码(${page.status}): ${page.text().slice(0, 200)}`)
     }
@@ -475,29 +467,26 @@ async function solveChallenge(ctx, failedResp) {
   }
   ctx.log(`反爬挑战已解开(nonce=${nonce}, 难度=${difficultyBits}比特)`)
 
-  const verifyHeaders = {
-    'content-type': 'application/json',
-    accept: 'application/json',
-    origin: new URL(failedResp.url).origin,
-  }
-  // 挑战ticket与403响应种下的会话cookie绑定，verify原样带上那颗cookie(手动值压过jar)
-  const challengeCookie = challengeCookieOf(failedResp)
-  if (challengeCookie !== null) {
-    verifyHeaders.cookie = challengeCookie
-  }
+  // 会话cookie由jar自动带上(它必须与发挑战时的一致，否则服务器回binding_mismatch)
   const verify = await ctx.http.post(new URL(verifyUrl, failedResp.url).href, {
     json: { challenge_id: challengeId, ticket, nonce: String(nonce) },
-    headers: verifyHeaders,
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/json',
+      origin: new URL(failedResp.url).origin,
+    },
     responseType: 'json',
   })
   const result = verify.json()
-  if (verify.status !== 200 || result.status !== 'passed') {
-    throw new Error(`反爬挑战验证没有通过: ${JSON.stringify(result).slice(0, 200)}`)
+  if (verify.status === 200 && result?.status === 'passed') {
+    return
   }
-  // 通过的这颗cookie就是后续请求的通行凭证(通行状态绑在cookie上，不绑jar)
-  if (challengeCookie !== null) {
-    passedCookie = challengeCookie
+  const code = result?.error
+  if (verify.status === 409 || code === 'challenge_expired' || code === 'challenge_missing' || code === 'challenge_busy') {
+    ctx.log(`反爬挑战已失效(${code ?? `状态码${verify.status}`})，重新获取挑战`)
+    return
   }
+  throw new Error(`反爬挑战验证没有通过: ${JSON.stringify(result).slice(0, 200)}`)
 }
 
 /** 十六进制哈希值的前导零比特数 */

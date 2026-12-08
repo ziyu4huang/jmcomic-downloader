@@ -89,6 +89,15 @@ const listLoaded = ref<boolean>(false)
 
 const currentList = computed(() => lists.value.find((list) => list.id === currentListId.value))
 
+// 把当前显示的清单回填给store，本机API的状态快照才能回报每周必看在显示哪个清单
+watch(
+  currentListId,
+  (listId) => {
+    sourceStore.browseListId = listId
+  },
+  { flush: 'sync' },
+)
+
 watch(
   () => sourceStore.browseSourceId,
   async () => {

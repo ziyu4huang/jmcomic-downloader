@@ -9,7 +9,7 @@ import { nextTick } from 'vue'
 import type { CurrentTabName, ProgressesPaneTabName } from '../types.ts'
 import type { ChapterInfo } from '../bindings.ts'
 import { useStore } from '../store.ts'
-import { useSourceStore } from '../source/sourceStore.ts'
+import { JM_NATIVE_SOURCE_ID, useSourceStore } from '../source/sourceStore.ts'
 import { useReaderStore, type ReaderDirection, type ReaderSpreadMode } from '../reader/readerStore.ts'
 import { openDialogs, setDialogShowing } from './dialogRegistry.ts'
 import {
@@ -119,7 +119,22 @@ async function handleAction(action: string, args: unknown): Promise<JsonValue> {
         currentSourceId: sourceStore.currentSourceId ?? null,
         comics: sourceStore.comics.slice(0, 50).map((comic) => ({ id: comic.id, title: comic.title })),
         searching: sourceStore.searching,
+        browse: sourceStore.browseSnapshot(),
       }
+    }
+    case 'setBrowseSource': {
+      // 切换浏览分页(搜索/每周必看/收藏夹)的漫画源: `jm`=内置JM，其余为漫画源ID。
+      // 与当前相同时不会重新加载，需要重载时先切到别的漫画源再切回来
+      const sourceStore = useSourceStore()
+      const sourceId = requireString(parsed, 'sourceId')
+      const isKnown =
+        sourceId === JM_NATIVE_SOURCE_ID ||
+        sourceStore.sources.some((source) => source.id === sourceId && source.enabled)
+      if (!isKnown) {
+        throw new Error(`未知的漫画源: ${sourceId}(可选见getSourceSnapshot的sources，或jm)`)
+      }
+      sourceStore.browseSourceId = sourceId
+      return sourceStore.browseSnapshot()
     }
     case 'setChapterOrdering': {
       // 改章节列表的排序/过滤，下载与导出面板共用这份设置

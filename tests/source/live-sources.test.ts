@@ -7,42 +7,7 @@ import { test } from 'node:test'
 import { readFileSync } from 'node:fs'
 import { templateMetas } from '../../src/source/templates/meta.ts'
 import { mergeSettings } from '../../src/source/types.ts'
-import { countingBridge, createHarness } from '../extractor/harness.ts'
-import type { HttpBridge } from '../../src/source/hostCore.ts'
-
-/** 简易cookie jar: 记录每个漫画源收到的set-cookie，请求时带上 */
-function cookieBridge(): HttpBridge {
-  const jars = new Map<string, Map<string, string>>()
-  return async (sourceId, request) => {
-    const jar = jars.get(sourceId) ?? new Map()
-    jars.set(sourceId, jar)
-    const headers = { ...request.headers }
-    const host = new URL(request.url).host
-    const existing = jar.get(host)
-    // 与Rust端reqwest的语义一致: 请求已手动带cookie头时jar不再插值
-    // (baozimh模板解挑战时手动带挑战会话cookie，被jar覆盖会binding_mismatch)
-    if (existing !== undefined && existing.size > 0 && headers.cookie === undefined) {
-      headers.cookie = [...existing].map(([key, value]) => `${key}=${value}`).join('; ')
-    }
-    const result = await countingBridge(sourceId, { ...request, headers })
-    if (result.ok) {
-      let perHost = jar.get(host)
-      if (perHost === undefined) {
-        perHost = new Map()
-        jar.set(host, perHost)
-      }
-      for (const cookie of (result.response.headers['set-cookie'] ?? '').split('\n')) {
-        if (cookie === '') {
-          continue
-        }
-        const [pair] = cookie.split(';')
-        const index = pair.indexOf('=')
-        perHost.set(pair.slice(0, index), pair.slice(index + 1))
-      }
-    }
-    return result
-  }
-}
+import { createHarness, createJarBridge } from '../extractor/harness.ts'
 
 const isLive = process.env.LIVE_TEST === '1'
 const skip = isLive ? false : '设置环境变量LIVE_TEST=1后才会访问线上接口'
@@ -66,9 +31,11 @@ for (const template of templateMetas) {
   }
   const script = readFileSync(new URL(`../../src/source/templates/${template.id}.js`, import.meta.url), 'utf8')
 
-  // 包子漫画的反爬挑战依赖cookie，Node的fetch不会自动存cookie，这里按来源加一个简易cookie jar
-  // (真实app里由Rust端每个漫画源独立的cookie jar负责)
-  const { host } = createHarness(script, {}, undefined, cookieBridge())
+  // Node的fetch不会自动存cookie，按来源套一个与reqwest行为一致的cookie jar
+  // (包子漫画的反爬挑战依赖它: 会话cookie+通行cookie都要由jar带上)。
+  // 注意Node(undici)的TLS指纹与app的reqwest不同，这里通过不代表app里一定通过，
+  // app里的真实行为由`src-tauri/tests/gatekeeper_flow.rs`验证
+  const { host } = createHarness(script, {}, undefined, createJarBridge())
 
   test(`${template.defaultName}: search → comic → pages → 图片`, { skip }, async () => {
     const meta = await host.describe(script)

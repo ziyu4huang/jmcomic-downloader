@@ -101,11 +101,27 @@ export const useSourceStore = defineStore('sourceStore', () => {
   const browseListComics = ref<SourceComicSummary[]>([])
   const browseListHasMore = ref(false)
   const browseListPage = ref(1)
+  /** 每周必看分页当前显示的清单ID(由WeeklyPane回填，本机API的状态快照用) */
+  const browseListId = ref<string>()
   /** 每个漫画源声明的清单，key为漫画源ID */
   const listDefs = ref<Map<string, SourceListDef[]>>(new Map())
   /** 本地收藏的漫画 */
   const favorites = ref<SourceFavoriteItem[]>([])
   // endregion
+
+  /** 浏览分页当前漫画源的状态快照(本机API用): 选中的漫画源、它的清单、每周必看正在显示的内容 */
+  function browseSnapshot() {
+    const defs = browseSource.value === undefined ? [] : (listDefs.value.get(browseSource.value.script) ?? [])
+    return {
+      sourceId: browseSourceId.value ?? null,
+      listId: browseListId.value ?? null,
+      lists: defs.map((def) => ({ id: def.id, title: def.title })),
+      comics: browseListComics.value.slice(0, 20).map((comic) => ({ id: comic.id, title: comic.title })),
+      hasMore: browseListHasMore.value,
+      page: browseListPage.value,
+      searching: browseSearching.value,
+    }
+  }
 
   const enabledSources = computed(() => sources.value.filter((source) => source.enabled))
   const currentSource = computed(() => enabledSources.value.find((source) => source.id === currentSourceId.value))
@@ -778,6 +794,8 @@ export const useSourceStore = defineStore('sourceStore', () => {
     browseListComics,
     browseListHasMore,
     browseListPage,
+    browseListId,
+    browseSnapshot,
     favorites,
     loadSources,
     describe,
