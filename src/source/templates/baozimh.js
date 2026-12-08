@@ -420,6 +420,9 @@ async function gkFetch(ctx, url) {
       return resp
     }
     await solveChallengeExclusively(ctx, resp)
+    // 站点侧通行凭证的生效有延迟且不稳定(实测verify通过后立刻重试可能仍403，过一会儿又通过)，
+    // 带退避重试把请求分散到时间里，命中已放行状态的概率更大
+    await ctx.sleep([2000, 5000, 10000][attempt])
   }
 }
 
