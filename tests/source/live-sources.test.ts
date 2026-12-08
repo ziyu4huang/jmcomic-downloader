@@ -19,7 +19,9 @@ function cookieBridge(): HttpBridge {
     const headers = { ...request.headers }
     const host = new URL(request.url).host
     const existing = jar.get(host)
-    if (existing !== undefined && existing.size > 0) {
+    // 与Rust端reqwest的语义一致: 请求已手动带cookie头时jar不再插值
+    // (baozimh模板解挑战时手动带挑战会话cookie，被jar覆盖会binding_mismatch)
+    if (existing !== undefined && existing.size > 0 && headers.cookie === undefined) {
       headers.cookie = [...existing].map(([key, value]) => `${key}=${value}`).join('; ')
     }
     const result = await countingBridge(sourceId, { ...request, headers })

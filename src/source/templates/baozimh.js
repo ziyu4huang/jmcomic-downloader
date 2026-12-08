@@ -364,24 +364,63 @@ function chapterPageUrls(ctx, chapterId) {
 }
 
 /**
- * 带反爬挑战的GET: 403时解开工作量证明(PoW)挑战后重试一次
- * (每个漫画源有独立的cookie，通过挑战的凭证会自动保存)
+ * 带反爬挑战的GET: 403时解开工作量证明(PoW)挑战后重试
+ *
+ * 挑战的ticket与403响应种下的会话cookie(`__Host-gk_*`)绑定，verify必须原样带上那颗cookie，
+ * 否则服务器以`binding_mismatch`拒绝。app的cookie jar只有一份，并发请求各自403时
+ * 新的Set-Cookie会覆盖旧的，靠jar带cookie必然带错——所以这里完全绕开jar：
+ * 自己记挑战会话cookie(verify用)和通过后的通行cookie(后续请求用)，手动放在请求头里
+ * (reqwest对已有cookie头的请求不会再从jar插值，手动值就是最终值)。
+ *
+ * 并发时用互斥锁串行解挑战: 第一个解开并把通行cookie记下来，其余等锁放开后
+ * 带着通行cookie重试直接放行，不会各自去解造成互踩。
  */
-async function gkFetch(ctx, url) {
-  let resp = await ctx.http.get(url, {
-    headers: { 'user-agent': USER_AGENT, accept: 'text/html,application/xhtml+xml' },
-  })
-  if (resp.status !== 403) {
-    checkStatus(resp, url)
-    return resp
-  }
+let challengeSolver = null
+/** 通过挑战后拿到的通行cookie(名字以__Host-gk_开头的`名=值`片段)，后续请求原样带上 */
+let passedCookie = null
 
-  await solveChallenge(ctx, resp)
-  resp = await ctx.http.get(url, {
-    headers: { 'user-agent': USER_AGENT, accept: 'text/html,application/xhtml+xml' },
-  })
-  checkStatus(resp, url)
-  return resp
+async function solveChallengeExclusively(ctx, failedResp) {
+  if (challengeSolver === null) {
+    challengeSolver = solveChallenge(ctx, failedResp).finally(() => {
+      challengeSolver = null
+    })
+  }
+  return challengeSolver
+}
+
+/** 从响应头提取gatekeeper挑战会话cookie的`名=值`片段(名字以`__Host-gk_`开头) */
+function challengeCookieOf(resp) {
+  const setCookie = resp.headers['set-cookie']
+  if (setCookie === undefined) {
+    return null
+  }
+  for (const part of setCookie.split('\n')) {
+    const pair = part.split(';')[0].trim()
+    if (pair.startsWith('__Host-gk_')) {
+      return pair
+    }
+  }
+  return null
+}
+
+async function gkFetch(ctx, url) {
+  for (let attempt = 0; ; attempt++) {
+    const headers = { 'user-agent': USER_AGENT, accept: 'text/html,application/xhtml+xml' }
+    if (passedCookie !== null) {
+      // 手动带通行cookie: 已有cookie头时reqwest的jar不会再插值，避免jar里的旧值捣乱
+      headers.cookie = passedCookie
+    }
+    const resp = await ctx.http.get(url, { headers })
+    if (resp.status !== 403) {
+      checkStatus(resp, url)
+      return resp
+    }
+    if (attempt >= 3) {
+      checkStatus(resp, url)
+      return resp
+    }
+    await solveChallengeExclusively(ctx, resp)
+  }
 }
 
 function checkStatus(resp, url) {
@@ -433,18 +472,28 @@ async function solveChallenge(ctx, failedResp) {
   }
   ctx.log(`反爬挑战已解开(nonce=${nonce}, 难度=${difficultyBits}比特)`)
 
+  const verifyHeaders = {
+    'content-type': 'application/json',
+    accept: 'application/json',
+    origin: new URL(failedResp.url).origin,
+  }
+  // 挑战ticket与403响应种下的会话cookie绑定，verify原样带上那颗cookie(手动值压过jar)
+  const challengeCookie = challengeCookieOf(failedResp)
+  if (challengeCookie !== null) {
+    verifyHeaders.cookie = challengeCookie
+  }
   const verify = await ctx.http.post(new URL(verifyUrl, failedResp.url).href, {
     json: { challenge_id: challengeId, ticket, nonce: String(nonce) },
-    headers: {
-      'content-type': 'application/json',
-      accept: 'application/json',
-      origin: new URL(failedResp.url).origin,
-    },
+    headers: verifyHeaders,
     responseType: 'json',
   })
   const result = verify.json()
   if (verify.status !== 200 || result.status !== 'passed') {
     throw new Error(`反爬挑战验证没有通过: ${JSON.stringify(result).slice(0, 200)}`)
+  }
+  // 通过的这颗cookie就是后续请求的通行凭证(通行状态绑在cookie上，不绑jar)
+  if (challengeCookie !== null) {
+    passedCookie = challengeCookie
   }
 }
 
