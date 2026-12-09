@@ -61,6 +61,10 @@ strfmt = { version = "0.2.4" }
 walkdir = { version = "2.5.0" }
 indexmap = { version = "2.10.0" }
 encoding_rs = { version = "0.8" }
+# 记住窗口大小与位置
+tauri-plugin-window-state = "2"
+# 直接依赖只为把wry钉在与tauri本体匹配的版本(2026-12: wry 0.53的trait与tauri-runtime-wry不兼容，编译失败)
+wry = "0.51.2"
 
 [dev-dependencies]
 sha2 = { version = "0.10" }

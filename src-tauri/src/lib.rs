@@ -140,6 +140,8 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        // 记住窗口大小与位置：重启回到上次的状态，不再固定1280×760从头来
+        .plugin(tauri_plugin_window_state::Builder::default().build())
         // 阅读器的`reader://`协议：按会话token给前端提供页面图片与PDF整档
         .register_asynchronous_uri_scheme_protocol("reader", reader::reader_protocol_handler())
         .invoke_handler(builder.invoke_handler())
