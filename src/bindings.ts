@@ -3,592 +3,624 @@
 
 /** user-defined commands **/
 
-
 export const commands = {
-async greet(name: string) : Promise<string> {
-    return await TAURI_INVOKE("greet", { name });
-},
-async getConfig() : Promise<Config> {
-    return await TAURI_INVOKE("get_config");
-},
-async saveConfig(config: Config) : Promise<Result<null, CommandError>> {
+  async greet(name: string): Promise<string> {
+    return await TAURI_INVOKE('greet', { name })
+  },
+  async getConfig(): Promise<Config> {
+    return await TAURI_INVOKE('get_config')
+  },
+  async saveConfig(config: Config): Promise<Result<null, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("save_config", { config }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async login(username: string, password: string) : Promise<Result<GetUserProfileRespData, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('save_config', { config }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  async login(username: string, password: string): Promise<Result<GetUserProfileRespData, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("login", { username, password }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async search(keyword: string, page: number, sort: SearchSort, searchMode: SearchMode) : Promise<Result<SearchResultVariant, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('login', { username, password }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  async search(
+    keyword: string,
+    page: number,
+    sort: SearchSort,
+    searchMode: SearchMode,
+  ): Promise<Result<SearchResultVariant, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("search", { keyword, page, sort, searchMode }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async getComic(aid: number) : Promise<Result<Comic, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('search', { keyword, page, sort, searchMode }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  async getComic(aid: number): Promise<Result<Comic, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("get_comic", { aid }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async getFavoriteFolder(folderId: number, page: number, sort: FavoriteSort) : Promise<Result<GetFavoriteResult, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('get_comic', { aid }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  async getFavoriteFolder(
+    folderId: number,
+    page: number,
+    sort: FavoriteSort,
+  ): Promise<Result<GetFavoriteResult, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("get_favorite_folder", { folderId, page, sort }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async getWeeklyInfo() : Promise<Result<GetWeeklyInfoRespData, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('get_favorite_folder', { folderId, page, sort }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  async getWeeklyInfo(): Promise<Result<GetWeeklyInfoRespData, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("get_weekly_info") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async getWeekly(categoryId: string, typeId: string) : Promise<Result<GetWeeklyResult, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('get_weekly_info') }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  async getWeekly(categoryId: string, typeId: string): Promise<Result<GetWeeklyResult, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("get_weekly", { categoryId, typeId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async getUserProfile() : Promise<Result<GetUserProfileRespData, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('get_weekly', { categoryId, typeId }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  async getUserProfile(): Promise<Result<GetUserProfileRespData, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("get_user_profile") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async createDownloadTask(comic: Comic, chapterId: number) : Promise<Result<null, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('get_user_profile') }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  async createDownloadTask(comic: Comic, chapterId: number): Promise<Result<null, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("create_download_task", { comic, chapterId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async createDownloadTasks(comic: Comic, chapterIds: number[]) : Promise<void> {
-    await TAURI_INVOKE("create_download_tasks", { comic, chapterIds });
-},
-async pauseDownloadTask(chapterId: number) : Promise<Result<null, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('create_download_task', { comic, chapterId }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  async createDownloadTasks(comic: Comic, chapterIds: number[]): Promise<void> {
+    await TAURI_INVOKE('create_download_tasks', { comic, chapterIds })
+  },
+  async pauseDownloadTask(chapterId: number): Promise<Result<null, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("pause_download_task", { chapterId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async resumeDownloadTask(chapterId: number) : Promise<Result<null, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('pause_download_task', { chapterId }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  async resumeDownloadTask(chapterId: number): Promise<Result<null, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("resume_download_task", { chapterId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async deleteDownloadTask(chapterId: number) : Promise<Result<null, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('resume_download_task', { chapterId }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  async deleteDownloadTask(chapterId: number): Promise<Result<null, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("delete_download_task", { chapterId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * 删除本地库存里的整本漫画: 先移除它的下载任务，再删除它的下载目录与导出目录
- * 待删路径由扫描下载目录推导，不信任外部传入的路径
- */
-async deleteDownloadedComic(comicId: number) : Promise<Result<null, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('delete_download_task', { chapterId }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  /**
+   * 删除本地库存里的整本漫画: 先移除它的下载任务，再删除它的下载目录与导出目录
+   * 待删路径由扫描下载目录推导，不信任外部传入的路径
+   */
+  async deleteDownloadedComic(comicId: number): Promise<Result<null, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("delete_downloaded_comic", { comicId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * 批量恢复失败的下载任务(重置尝试次数并转回Pending)，返回恢复的任务数
- */
-async retryFailedDownloadTasks() : Promise<Result<number, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('delete_downloaded_comic', { comicId }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  /**
+   * 批量恢复失败的下载任务(重置尝试次数并转回Pending)，返回恢复的任务数
+   */
+  async retryFailedDownloadTasks(): Promise<Result<number, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("retry_failed_download_tasks") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * 全部来源的下载健康快照(熔断状态/冷却时刻/降速档/最近错误)
- */
-async getDownloadHealth() : Promise<SourceHealthSnapshot[]> {
-    return await TAURI_INVOKE("get_download_health");
-},
-async downloadComic(aid: number) : Promise<Result<null, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('retry_failed_download_tasks') }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  /**
+   * 全部来源的下载健康快照(熔断状态/冷却时刻/降速档/最近错误)
+   */
+  async getDownloadHealth(): Promise<SourceHealthSnapshot[]> {
+    return await TAURI_INVOKE('get_download_health')
+  },
+  async downloadComic(aid: number): Promise<Result<null, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("download_comic", { aid }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async downloadAllFavorites() : Promise<Result<null, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('download_comic', { aid }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  async downloadAllFavorites(): Promise<Result<null, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("download_all_favorites") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async updateDownloadedComics() : Promise<Result<null, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('download_all_favorites') }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  async updateDownloadedComics(): Promise<Result<null, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("update_downloaded_comics") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async showPathInFileManager(path: string) : Promise<Result<null, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('update_downloaded_comics') }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  async showPathInFileManager(path: string): Promise<Result<null, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("show_path_in_file_manager", { path }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async syncFavoriteFolder() : Promise<Result<null, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('show_path_in_file_manager', { path }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  async syncFavoriteFolder(): Promise<Result<null, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("sync_favorite_folder") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async getDownloadedComics() : Promise<Comic[]> {
-    return await TAURI_INVOKE("get_downloaded_comics");
-},
-async exportCbz(comic: Comic) : Promise<Result<null, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('sync_favorite_folder') }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  async getDownloadedComics(): Promise<Comic[]> {
+    return await TAURI_INVOKE('get_downloaded_comics')
+  },
+  async exportCbz(comic: Comic): Promise<Result<null, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("export_cbz", { comic }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async exportPdf(comic: Comic) : Promise<Result<null, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('export_cbz', { comic }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  async exportPdf(comic: Comic): Promise<Result<null, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("export_pdf", { comic }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async exportCbzChapters(comic: Comic, chapterIds: number[]) : Promise<Result<null, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('export_pdf', { comic }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  async exportCbzChapters(comic: Comic, chapterIds: number[]): Promise<Result<null, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("export_cbz_chapters", { comic, chapterIds }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async exportPdfChapters(comic: Comic, chapterIds: number[]) : Promise<Result<null, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('export_cbz_chapters', { comic, chapterIds }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  async exportPdfChapters(comic: Comic, chapterIds: number[]): Promise<Result<null, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("export_pdf_chapters", { comic, chapterIds }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async getLogsDirSize() : Promise<Result<number, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('export_pdf_chapters', { comic, chapterIds }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  async getLogsDirSize(): Promise<Result<number, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("get_logs_dir_size") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async getSyncedComic(comic: Comic) : Promise<Result<Comic, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('get_logs_dir_size') }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  async getSyncedComic(comic: Comic): Promise<Result<Comic, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("get_synced_comic", { comic }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async getSyncedComicInFavorite(comic: ComicInFavorite) : Promise<Result<ComicInFavorite, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('get_synced_comic', { comic }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  async getSyncedComicInFavorite(comic: ComicInFavorite): Promise<Result<ComicInFavorite, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("get_synced_comic_in_favorite", { comic }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async getSyncedComicInSearch(comic: ComicInSearch) : Promise<Result<ComicInSearch, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('get_synced_comic_in_favorite', { comic }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  async getSyncedComicInSearch(comic: ComicInSearch): Promise<Result<ComicInSearch, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("get_synced_comic_in_search", { comic }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async getSyncedComicInWeekly(comic: ComicInWeekly) : Promise<Result<ComicInWeekly, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('get_synced_comic_in_search', { comic }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  async getSyncedComicInWeekly(comic: ComicInWeekly): Promise<Result<ComicInWeekly, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("get_synced_comic_in_weekly", { comic }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * 检查一本漫画已下载章节的完整性(目录、图片数量、空文件、遗留的临时目录)
- */
-async checkDownloadedChapters(comic: Comic) : Promise<Result<ComicCheckReport, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('get_synced_comic_in_weekly', { comic }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  /**
+   * 检查一本漫画已下载章节的完整性(目录、图片数量、空文件、遗留的临时目录)
+   */
+  async checkDownloadedChapters(comic: Comic): Promise<Result<ComicCheckReport, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("check_downloaded_chapters", { comic }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * 清理中断下载遗留的临时目录，正在下载的章节的临时目录会跳过，返回清理掉的目录数
- */
-async cleanupChapterTempDirs(comic: Comic) : Promise<Result<number, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('check_downloaded_chapters', { comic }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  /**
+   * 清理中断下载遗留的临时目录，正在下载的章节的临时目录会跳过，返回清理掉的目录数
+   */
+  async cleanupChapterTempDirs(comic: Comic): Promise<Result<number, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("cleanup_chapter_temp_dirs", { comic }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * 批量获取JM章节的应有图片数(只统计下载管线会下载的webp和gif图片)
- * 单个章节获取失败时跳过(结果里没有该章节)，由前端决定如何处理
- */
-async getChapterImgCounts(chapterIds: number[]) : Promise<Result<{ [key in number]: number }, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('cleanup_chapter_temp_dirs', { comic }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  /**
+   * 批量获取JM章节的应有图片数(只统计下载管线会下载的webp和gif图片)
+   * 单个章节获取失败时跳过(结果里没有该章节)，由前端决定如何处理
+   */
+  async getChapterImgCounts(chapterIds: number[]): Promise<Result<{ [key in number]: number }, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("get_chapter_img_counts", { chapterIds }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async openLogFile(path: string) : Promise<Result<LogMetadata[], CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('get_chapter_img_counts', { chapterIds }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  async openLogFile(path: string): Promise<Result<LogMetadata[], CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("open_log_file", { path }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * 打开一本已下载的漫画：所有已下载章节摊平成连续页面
- * `chapter_ids`给出章节ID的阅读顺序(前端按章节编号排好，如旧到新/新到旧)；省略时按order升序
- */
-async readerOpenComic(comic: Comic, chapterIds: number[] | null) : Promise<Result<ReaderSessionInfo, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('open_log_file', { path }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  /**
+   * 打开一本已下载的漫画：所有已下载章节摊平成连续页面
+   * `chapter_ids`给出章节ID的阅读顺序(前端按章节编号排好，如旧到新/新到旧)；省略时按order升序
+   */
+  async readerOpenComic(comic: Comic, chapterIds: number[] | null): Promise<Result<ReaderSessionInfo, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("reader_open_comic", { comic, chapterIds }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * 打开任意路径(文件夹/CBZ/PDF，按扩展名自动判断)
- */
-async readerOpenPath(path: string) : Promise<Result<ReaderSessionInfo, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('reader_open_comic', { comic, chapterIds }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  /**
+   * 打开任意路径(文件夹/CBZ/PDF，按扩展名自动判断)
+   */
+  async readerOpenPath(path: string): Promise<Result<ReaderSessionInfo, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("reader_open_path", { path }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * 读取PDF会话的整个文件，base64编码回传
- * (webview里fetch自定义协议可能被拒，前端走IPC兜底；大PDF会慢一点但可靠)
- */
-async readerReadPdf(token: string) : Promise<Result<string, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('reader_open_path', { path }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  /**
+   * 读取PDF会话的整个文件，base64编码回传
+   * (webview里fetch自定义协议可能被拒，前端走IPC兜底；大PDF会慢一点但可靠)
+   */
+  async readerReadPdf(token: string): Promise<Result<string, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("reader_read_pdf", { token }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * 关闭阅读器会话，释放zip句柄等资源
- */
-async readerClose(token: string) : Promise<Result<null, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('reader_read_pdf', { token }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  /**
+   * 关闭阅读器会话，释放zip句柄等资源
+   */
+  async readerClose(token: string): Promise<Result<null, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("reader_close", { token }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async listSources() : Promise<Result<SourceFile[], CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('reader_close', { token }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  async listSources(): Promise<Result<SourceFile[], CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("list_sources") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async saveSource(source: SourceFile) : Promise<Result<SourceFile, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('list_sources') }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  async saveSource(source: SourceFile): Promise<Result<SourceFile, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("save_source", { source }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async deleteSource(sourceId: string) : Promise<Result<null, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('save_source', { source }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  async deleteSource(sourceId: string): Promise<Result<null, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("delete_source", { sourceId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async importSources(paths: string[]) : Promise<Result<SourceFile[], CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('delete_source', { sourceId }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  async importSources(paths: string[]): Promise<Result<SourceFile[], CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("import_sources", { paths }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async exportSource(sourceId: string, path: string) : Promise<Result<null, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('import_sources', { paths }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  async exportSource(sourceId: string, path: string): Promise<Result<null, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("export_source", { sourceId, path }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async loadSourceStates() : Promise<Result<{ [key in string]: JsonValue }, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('export_source', { sourceId, path }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  async loadSourceStates(): Promise<Result<{ [key in string]: JsonValue }, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("load_source_states") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async saveSourceState(sourceId: string, state: JsonValue) : Promise<Result<null, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('load_source_states') }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  async saveSourceState(sourceId: string, state: JsonValue): Promise<Result<null, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("save_source_state", { sourceId, state }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async sourceHttpRequest(sourceId: string, request: SourceHttpRequest) : Promise<Result<SourceHttpResponse, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('save_source_state', { sourceId, state }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  async sourceHttpRequest(
+    sourceId: string,
+    request: SourceHttpRequest,
+  ): Promise<Result<SourceHttpResponse, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("source_http_request", { sourceId, request }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * 把extractor的日志转写到app的日志里，这样在`日志`对话框里就能看到extractor的输出
- */
-async sourceLog(sourceId: string, level: string, message: string) : Promise<Result<null, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('source_http_request', { sourceId, request }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  /**
+   * 把extractor的日志转写到app的日志里，这样在`日志`对话框里就能看到extractor的输出
+   */
+  async sourceLog(sourceId: string, level: string, message: string): Promise<Result<null, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("source_log", { sourceId, level, message }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * 为来自自定义漫画源的漫画填充数字ID，并同步本地库存中的下载状态
- */
-async syncSourceComic(comic: Comic) : Promise<Result<Comic, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('source_log', { sourceId, level, message }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  /**
+   * 为来自自定义漫画源的漫画填充数字ID，并同步本地库存中的下载状态
+   */
+  async syncSourceComic(comic: Comic): Promise<Result<Comic, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("sync_source_comic", { comic }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * 为来自自定义漫画源的章节创建下载任务
- * 图片链接由前端的extractor解析完毕后通过`pages`传入
- */
-async createSourceDownloadTask(comic: Comic, chapterId: number, pages: SourcePage[], imgHeaders: { [key in string]: string }, cover: SourceImage | null) : Promise<Result<null, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('sync_source_comic', { comic }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  /**
+   * 为来自自定义漫画源的章节创建下载任务
+   * 图片链接由前端的extractor解析完毕后通过`pages`传入
+   */
+  async createSourceDownloadTask(
+    comic: Comic,
+    chapterId: number,
+    pages: SourcePage[],
+    imgHeaders: { [key in string]: string },
+    cover: SourceImage | null,
+  ): Promise<Result<null, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("create_source_download_task", { comic, chapterId, pages, imgHeaders, cover }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * 下载自定义漫画源漫画的封面，返回data url，失败时返回`None`
- */
-async sourceCoverDataUrl(sourceId: string, cover: SourceImage) : Promise<Result<string | null, CommandError>> {
+      return {
+        status: 'ok',
+        data: await TAURI_INVOKE('create_source_download_task', { comic, chapterId, pages, imgHeaders, cover }),
+      }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  /**
+   * 下载自定义漫画源漫画的封面，返回data url，失败时返回`None`
+   */
+  async sourceCoverDataUrl(sourceId: string, cover: SourceImage): Promise<Result<string | null, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("source_cover_data_url", { sourceId, cover }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * 读取已下载漫画的本地封面，返回data url
- */
-async getCoverDataUrl(comicDownloadDir: string) : Promise<Result<string | null, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('source_cover_data_url', { sourceId, cover }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  /**
+   * 读取已下载漫画的本地封面，返回data url
+   */
+  async getCoverDataUrl(comicDownloadDir: string): Promise<Result<string | null, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("get_cover_data_url", { comicDownloadDir }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * 读取本地收藏列表
- */
-async listSourceFavorites() : Promise<Result<SourceFavoriteItem[], CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('get_cover_data_url', { comicDownloadDir }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  /**
+   * 读取本地收藏列表
+   */
+  async listSourceFavorites(): Promise<Result<SourceFavoriteItem[], CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("list_source_favorites") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * 加入本地收藏，返回更新后的收藏列表
- */
-async addSourceFavorite(item: SourceFavoriteItem) : Promise<Result<SourceFavoriteItem[], CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('list_source_favorites') }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  /**
+   * 加入本地收藏，返回更新后的收藏列表
+   */
+  async addSourceFavorite(item: SourceFavoriteItem): Promise<Result<SourceFavoriteItem[], CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("add_source_favorite", { item }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * 移除本地收藏，返回更新后的收藏列表
- */
-async removeSourceFavorite(sourceId: string, comicId: string) : Promise<Result<SourceFavoriteItem[], CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('add_source_favorite', { item }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  /**
+   * 移除本地收藏，返回更新后的收藏列表
+   */
+  async removeSourceFavorite(sourceId: string, comicId: string): Promise<Result<SourceFavoriteItem[], CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("remove_source_favorite", { sourceId, comicId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * 修正本地库存漫画的元数据(标题、作者、标签、简介)，并可选用来源站点的新封面替换cover.jpg
- * 只写`元数据.json`与`cover.jpg`，不改变已下载的目录结构；返回修正后的漫画
- */
-async fixComicMetadata(comic: Comic, name: string | null, author: string[] | null, tags: string[] | null, description: string | null, cover: SourceImage | null) : Promise<Result<Comic, CommandError>> {
+      return { status: 'ok', data: await TAURI_INVOKE('remove_source_favorite', { sourceId, comicId }) }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  /**
+   * 修正本地库存漫画的元数据(标题、作者、标签、简介)，并可选用来源站点的新封面替换cover.jpg
+   * 只写`元数据.json`与`cover.jpg`，不改变已下载的目录结构；返回修正后的漫画
+   */
+  async fixComicMetadata(
+    comic: Comic,
+    name: string | null,
+    author: string[] | null,
+    tags: string[] | null,
+    description: string | null,
+    cover: SourceImage | null,
+  ): Promise<Result<Comic, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("fix_comic_metadata", { comic, name, author, tags, description, cover }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * 本地API的状态(设置页的本机API分页显示用)
- */
-async getAgentApiStatus() : Promise<AgentApiStatus> {
-    return await TAURI_INVOKE("get_agent_api_status");
-},
-/**
- * 前端agentBridge执行完UI请求后回传结果(与`本地API`的`/api/ui/exec`配套)
- */
-async agentUiResponse(requestId: number, payload: JsonValue) : Promise<void> {
-    await TAURI_INVOKE("agent_ui_response", { requestId, payload });
-}
+      return {
+        status: 'ok',
+        data: await TAURI_INVOKE('fix_comic_metadata', { comic, name, author, tags, description, cover }),
+      }
+    } catch (e) {
+      if (e instanceof Error) throw e
+      else return { status: 'error', error: e as any }
+    }
+  },
+  /**
+   * 本地API的状态(设置页的本机API分页显示用)
+   */
+  async getAgentApiStatus(): Promise<AgentApiStatus> {
+    return await TAURI_INVOKE('get_agent_api_status')
+  },
+  /**
+   * 前端agentBridge执行完UI请求后回传结果(与`本地API`的`/api/ui/exec`配套)
+   */
+  async agentUiResponse(requestId: number, payload: JsonValue): Promise<void> {
+    await TAURI_INVOKE('agent_ui_response', { requestId, payload })
+  },
 }
 
 /** user-defined events **/
 
-
 export const events = __makeEvents__<{
-agentUiRequest: AgentUiRequest,
-downloadAllFavoritesEvent: DownloadAllFavoritesEvent,
-downloadEvent: DownloadEvent,
-exportCbzEvent: ExportCbzEvent,
-exportPdfEvent: ExportPdfEvent,
-logEvent: LogEvent,
-updateDownloadedComicsEvent: UpdateDownloadedComicsEvent
+  agentUiRequest: AgentUiRequest
+  downloadAllFavoritesEvent: DownloadAllFavoritesEvent
+  downloadEvent: DownloadEvent
+  exportCbzEvent: ExportCbzEvent
+  exportPdfEvent: ExportPdfEvent
+  logEvent: LogEvent
+  updateDownloadedComicsEvent: UpdateDownloadedComicsEvent
 }>({
-agentUiRequest: "agent-ui-request",
-downloadAllFavoritesEvent: "download-all-favorites-event",
-downloadEvent: "download-event",
-exportCbzEvent: "export-cbz-event",
-exportPdfEvent: "export-pdf-event",
-logEvent: "log-event",
-updateDownloadedComicsEvent: "update-downloaded-comics-event"
+  agentUiRequest: 'agent-ui-request',
+  downloadAllFavoritesEvent: 'download-all-favorites-event',
+  downloadEvent: 'download-event',
+  exportCbzEvent: 'export-cbz-event',
+  exportPdfEvent: 'export-pdf-event',
+  logEvent: 'log-event',
+  updateDownloadedComicsEvent: 'update-downloaded-comics-event',
 })
 
 /** user-defined constants **/
-
-
 
 /** user-defined types **/
 
 /**
  * 本地API的状态(设置页的本机API分页显示用)
  */
-export type AgentApiStatus = { enabled: boolean; running: boolean; 
-/**
- * 实际监听的端口，未运行时为配置的端口
- */
-port: number; 
-/**
- * 令牌(与配置目录`agent_api_token`文件的内容一致)，API请求需带`Authorization: Bearer <token>`
- */
-token: string }
+export type AgentApiStatus = {
+  enabled: boolean
+  running: boolean
+  /**
+   * 实际监听的端口，未运行时为配置的端口
+   */
+  port: number
+  /**
+   * 令牌(与配置目录`agent_api_token`文件的内容一致)，API请求需带`Authorization: Bearer <token>`
+   */
+  token: string
+}
 /**
  * `本地API`转发给前端的UI控制请求，前端的agentBridge执行后用`agent_ui_response`命令回传结果
  */
-export type AgentUiRequest = { requestId: number; 
-/**
- * 要执行的动作，如`switchTab`/`openDialog`/`getUiState`
- */
-action: string; 
-/**
- * 动作的参数，由前端agentBridge解释
- */
-args: JsonValue }
-export type ApiDomainMode = "Domain1" | "Domain2" | "Domain3" | "Domain4" | "Domain5" | "Custom"
+export type AgentUiRequest = {
+  requestId: number
+  /**
+   * 要执行的动作，如`switchTab`/`openDialog`/`getUiState`
+   */
+  action: string
+  /**
+   * 动作的参数，由前端agentBridge解释
+   */
+  args: JsonValue
+}
+export type ApiDomainMode = 'Domain1' | 'Domain2' | 'Domain3' | 'Domain4' | 'Domain5' | 'Custom'
 /**
  * 熔断器状态
  */
-export type BreakerStatus = 
-/**
- * 正常放行
- */
-"closed" | 
-/**
- * 冷却到期后的试水阶段，同时只放行一个请求
- */
-"halfOpen" | 
-/**
- * 冷却中，直接拒绝下载请求
- */
-"open"
+export type BreakerStatus =
+  /**
+   * 正常放行
+   */
+  | 'closed'
+  /**
+   * 冷却到期后的试水阶段，同时只放行一个请求
+   */
+  | 'halfOpen'
+  /**
+   * 冷却中，直接拒绝下载请求
+   */
+  | 'open'
 export type Category = { id: string | null; title: string | null }
 export type CategoryInWeeklyInfo = { id: string; title: string; time: string }
 export type CategoryRespData = { id: string | null; title: string | null }
@@ -597,321 +629,523 @@ export type CategorySubRespData = { id: string | null; title: string | null }
 /**
  * 一个已下载章节的检查结果
  */
-export type ChapterCheckReport = { chapterId: number; chapterTitle: string; 
-/**
- * 章节目录是否存在
- */
-dirExists: boolean; 
-/**
- * 实际的图片文件数(按`0001.jpg`这类序号文件名统计)，目录不存在时为`None`
- */
-actualImgCount: number | null; 
-/**
- * 元数据里记录的应有图片数，旧版本下载的章节没有记录，为`None`
- */
-expectedImgCount: number | null; 
-/**
- * 0字节或内容不是图片的文件数
- */
-brokenImgCount: number; 
-/**
- * 检查出的问题描述，章节完好时为空
- */
-problems: string[] }
-export type ChapterInfo = { chapterId: number; chapterTitle: string; order: number; 
-/**
- * 是否曾导出过 PDF
- */
-isPdfExported: boolean; 
-/**
- * 是否曾导出过 CBZ
- */
-isCbzExported: boolean; isDownloaded?: boolean | null; chapterDownloadDir?: string | null; 
-/**
- * 章节在自定义漫画源的来源站点中的ID，只有来自自定义漫画源的章节才有值
- */
-sourceChapterId?: string | null; 
-/**
- * 下载完成时的图片总数，用来检查章节是否下载完整(旧版本下载的章节没有这个值)
- */
-expectedImgCount?: number | null }
-export type Comic = { id: number; name: string; addtime: string; description: string; total_views: string; likes: string; chapterInfos: ChapterInfo[]; series_id: string; comment_total: string; author: string[]; tags: string[]; works: string[]; actors: string[]; related_list: RelatedListRespData[]; liked: boolean; is_favorite: boolean; is_aids: boolean; isDownloaded?: boolean | null; comicDownloadDir?: string | null; 
-/**
- * 自定义漫画源的来源信息，只有来自自定义漫画源的漫画才有值
- */
-source?: ComicSource | null }
+export type ChapterCheckReport = {
+  chapterId: number
+  chapterTitle: string
+  /**
+   * 章节目录是否存在
+   */
+  dirExists: boolean
+  /**
+   * 实际的图片文件数(按`0001.jpg`这类序号文件名统计)，目录不存在时为`None`
+   */
+  actualImgCount: number | null
+  /**
+   * 元数据里记录的应有图片数，旧版本下载的章节没有记录，为`None`
+   */
+  expectedImgCount: number | null
+  /**
+   * 0字节或内容不是图片的文件数
+   */
+  brokenImgCount: number
+  /**
+   * 检查出的问题描述，章节完好时为空
+   */
+  problems: string[]
+}
+export type ChapterInfo = {
+  chapterId: number
+  chapterTitle: string
+  order: number
+  /**
+   * 是否曾导出过 PDF
+   */
+  isPdfExported: boolean
+  /**
+   * 是否曾导出过 CBZ
+   */
+  isCbzExported: boolean
+  isDownloaded?: boolean | null
+  chapterDownloadDir?: string | null
+  /**
+   * 章节在自定义漫画源的来源站点中的ID，只有来自自定义漫画源的章节才有值
+   */
+  sourceChapterId?: string | null
+  /**
+   * 下载完成时的图片总数，用来检查章节是否下载完整(旧版本下载的章节没有这个值)
+   */
+  expectedImgCount?: number | null
+}
+export type Comic = {
+  id: number
+  name: string
+  addtime: string
+  description: string
+  total_views: string
+  likes: string
+  chapterInfos: ChapterInfo[]
+  series_id: string
+  comment_total: string
+  author: string[]
+  tags: string[]
+  works: string[]
+  actors: string[]
+  related_list: RelatedListRespData[]
+  liked: boolean
+  is_favorite: boolean
+  is_aids: boolean
+  isDownloaded?: boolean | null
+  comicDownloadDir?: string | null
+  /**
+   * 自定义漫画源的来源信息，只有来自自定义漫画源的漫画才有值
+   */
+  source?: ComicSource | null
+}
 /**
  * 一本漫画的检查结果
  */
-export type ComicCheckReport = { 
-/**
- * 漫画下载目录是否存在(整个目录被删除/移动时为`false`，其余字段照常返回)
- */
-comicDirExists: boolean; chapters: ChapterCheckReport[]; 
-/**
- * 遗留的未完成下载临时目录(`.下载中-`开头)，可能是中断的下载留下的
- */
-tempDirs: string[] }
-export type ComicInFavorite = { id: number; author: string; description: string | null; name: string; latestEp: string | null; latestEpAid: string | null; image: string; category: CategoryRespData; categorySub: CategorySubRespData; isDownloaded: boolean; comicDownloadDir: string }
-export type ComicInSearch = { id: number; author: string; name: string; image: string; category: CategoryRespData; categorySub: CategorySubRespData; liked: boolean; isFavorite: boolean; updateAt: number; isDownloaded: boolean; comicDownloadDir: string }
-export type ComicInWeekly = { id: number; author: string; description: string; name: string; image: string; category: Category; category_sub: CategorySub; liked: boolean; is_favorite: boolean; update_at: number; is_downloaded: boolean; comic_download_dir: string }
+export type ComicCheckReport = {
+  /**
+   * 漫画下载目录是否存在(整个目录被删除/移动时为`false`，其余字段照常返回)
+   */
+  comicDirExists: boolean
+  chapters: ChapterCheckReport[]
+  /**
+   * 遗留的未完成下载临时目录(`.下载中-`开头)，可能是中断的下载留下的
+   */
+  tempDirs: string[]
+}
+export type ComicInFavorite = {
+  id: number
+  author: string
+  description: string | null
+  name: string
+  latestEp: string | null
+  latestEpAid: string | null
+  image: string
+  category: CategoryRespData
+  categorySub: CategorySubRespData
+  isDownloaded: boolean
+  comicDownloadDir: string
+}
+export type ComicInSearch = {
+  id: number
+  author: string
+  name: string
+  image: string
+  category: CategoryRespData
+  categorySub: CategorySubRespData
+  liked: boolean
+  isFavorite: boolean
+  updateAt: number
+  isDownloaded: boolean
+  comicDownloadDir: string
+}
+export type ComicInWeekly = {
+  id: number
+  author: string
+  description: string
+  name: string
+  image: string
+  category: Category
+  category_sub: CategorySub
+  liked: boolean
+  is_favorite: boolean
+  update_at: number
+  is_downloaded: boolean
+  comic_download_dir: string
+}
 /**
  * 自定义漫画源的来源信息
  * 只有来自自定义漫画源的漫画才有这个字段，内置JM来源的漫画为`None`
  */
-export type ComicSource = { sourceId: string; sourceName: string; 
-/**
- * 漫画在来源站点中的ID
- */
-comicId: string; 
-/**
- * 封面在来源站点上的地址，创建下载任务时用来下载封面
- */
-cover?: SourceImage | null }
+export type ComicSource = {
+  sourceId: string
+  sourceName: string
+  /**
+   * 漫画在来源站点中的ID
+   */
+  comicId: string
+  /**
+   * 封面在来源站点上的地址，创建下载任务时用来下载封面
+   */
+  cover?: SourceImage | null
+}
 export type CommandError = { err_title: string; message: string }
-export type Config = { username: string; password: string; downloadDir: string; exportDir: string; downloadFormat: DownloadFormat; dirFmt: string; proxyMode: ProxyMode; proxyHost: string; proxyPort: number; enableFileLogger: boolean; chapterConcurrency: number; chapterDownloadIntervalSec: number; 
-/**
- * 同一来源的章节并发上限(不同来源互不影响)，改完立即生效
- */
-sourceChapterConcurrency: number; imgConcurrency: number; imgDownloadIntervalSec: number; 
-/**
- * 同一来源的页面/接口请求最小间隔(毫秒)，0为不限制
- */
-sourcePageIntervalMs: number; 
-/**
- * 同一来源的图片请求最小间隔(毫秒)，0为不限制
- */
-sourceImgIntervalMs: number; 
-/**
- * 图片下载失败时的自动重试次数
- */
-imgMaxRetries: number; 
-/**
- * 章节下载失败时的自动重试次数
- */
-chapterMaxRetries: number; 
-/**
- * 下载保护总开关(节拍+熔断+自动降速)，出问题时可关掉排查
- */
-enableSourceGuard: boolean; 
-/**
- * JM线路失效时自动换线(只在内置线路间轮换，换线后可能需要重新登录)
- */
-autoSwitchApiDomain: boolean; downloadAllFavoritesIntervalSec: number; updateDownloadedComicsIntervalSec: number; apiDomainMode: ApiDomainMode; customApiDomain: string; shouldDownloadCover: boolean; createPdfConcurrency: number; enableMergePdf: boolean; 
-/**
- * 导出跳过模式
- */
-exportSkipMode: ExportSkipMode; 
-/**
- * 是否启用本地API服务器(只监听127.0.0.1，供自动化工具控制本app)
- */
-enableLocalApi: boolean; 
-/**
- * 本地API服务器的端口，被占用时会向后顺延最多10个
- */
-localApiPort: number }
-export type DownloadAllFavoritesEvent = { event: "GetFavoritesStart" } | { event: "GetComicsProgress"; data: { current: number; total: number } } | { event: "StartCreateDownloadTasks"; data: { comicId: number; comicTitle: string; current: number; total: number } } | { event: "CreatingDownloadTask"; data: { comicId: number; current: number } } | { event: "EndCreateDownloadTasks"; data: { comicId: number } } | { event: "GetComicsEnd" }
-export type DownloadEvent = { event: "Speed"; data: { speed: string } } | { event: "Sleeping"; data: { chapterId: number; remainingSec: number } } | { event: "TaskCreate"; data: { state: DownloadTaskState; comic: Comic; chapterInfo: ChapterInfo; downloadedImgCount: number; totalImgCount: number } } | { event: "TaskDelete"; data: { chapterId: number } } | { event: "TaskUpdate"; data: { chapterId: number; state: DownloadTaskState; downloadedImgCount: number; totalImgCount: number } }
-export type DownloadFormat = "Jpeg" | "Png" | "Webp"
-export type DownloadTaskState = "Pending" | "Downloading" | "Paused" | "Completed" | "Failed"
+export type Config = {
+  username: string
+  password: string
+  downloadDir: string
+  exportDir: string
+  downloadFormat: DownloadFormat
+  dirFmt: string
+  proxyMode: ProxyMode
+  proxyHost: string
+  proxyPort: number
+  enableFileLogger: boolean
+  chapterConcurrency: number
+  chapterDownloadIntervalSec: number
+  /**
+   * 同一来源的章节并发上限(不同来源互不影响)，改完立即生效
+   */
+  sourceChapterConcurrency: number
+  imgConcurrency: number
+  imgDownloadIntervalSec: number
+  /**
+   * 同一来源的页面/接口请求最小间隔(毫秒)，0为不限制
+   */
+  sourcePageIntervalMs: number
+  /**
+   * 同一来源的图片请求最小间隔(毫秒)，0为不限制
+   */
+  sourceImgIntervalMs: number
+  /**
+   * 图片下载失败时的自动重试次数
+   */
+  imgMaxRetries: number
+  /**
+   * 章节下载失败时的自动重试次数
+   */
+  chapterMaxRetries: number
+  /**
+   * 下载保护总开关(节拍+熔断+自动降速)，出问题时可关掉排查
+   */
+  enableSourceGuard: boolean
+  /**
+   * JM线路失效时自动换线(只在内置线路间轮换，换线后可能需要重新登录)
+   */
+  autoSwitchApiDomain: boolean
+  downloadAllFavoritesIntervalSec: number
+  updateDownloadedComicsIntervalSec: number
+  apiDomainMode: ApiDomainMode
+  customApiDomain: string
+  shouldDownloadCover: boolean
+  createPdfConcurrency: number
+  enableMergePdf: boolean
+  /**
+   * 导出跳过模式
+   */
+  exportSkipMode: ExportSkipMode
+  /**
+   * 是否启用本地API服务器(只监听127.0.0.1，供自动化工具控制本app)
+   */
+  enableLocalApi: boolean
+  /**
+   * 本地API服务器的端口，被占用时会向后顺延最多10个
+   */
+  localApiPort: number
+}
+export type DownloadAllFavoritesEvent =
+  | { event: 'GetFavoritesStart' }
+  | { event: 'GetComicsProgress'; data: { current: number; total: number } }
+  | { event: 'StartCreateDownloadTasks'; data: { comicId: number; comicTitle: string; current: number; total: number } }
+  | { event: 'CreatingDownloadTask'; data: { comicId: number; current: number } }
+  | { event: 'EndCreateDownloadTasks'; data: { comicId: number } }
+  | { event: 'GetComicsEnd' }
+export type DownloadEvent =
+  | { event: 'Speed'; data: { speed: string } }
+  | { event: 'Sleeping'; data: { chapterId: number; remainingSec: number } }
+  | {
+      event: 'TaskCreate'
+      data: {
+        state: DownloadTaskState
+        comic: Comic
+        chapterInfo: ChapterInfo
+        downloadedImgCount: number
+        totalImgCount: number
+      }
+    }
+  | { event: 'TaskDelete'; data: { chapterId: number } }
+  | {
+      event: 'TaskUpdate'
+      data: { chapterId: number; state: DownloadTaskState; downloadedImgCount: number; totalImgCount: number }
+    }
+export type DownloadFormat = 'Jpeg' | 'Png' | 'Webp'
+export type DownloadTaskState = 'Pending' | 'Downloading' | 'Paused' | 'Completed' | 'Failed'
 /**
  * 错误类别(快照与日志里用小写英文，界面上的多语言文案由前端按类别拼装)
  */
-export type ErrorKind = 
-/**
- * 429被限流，站点在赶人
- */
-"rateLimited" | 
-/**
- * Cloudflare挑战页，请求已经被当机器人处理
- */
-"challenge" | 
-/**
- * 403等被拒绝访问
- */
-"blocked" | 
-/**
- * JM线路下线(接口返回非JSON，或404/410)，是唯一触发自动换线的类别
- */
-"domainDead" | 
-/**
- * 5xx服务器错误
- */
-"serverError" | 
-/**
- * 超时、连接失败等网络问题(不触发换线)
- */
-"network" | 
-/**
- * 200但内容不是图片(占位图/损坏数据)
- */
-"badResponse" | 
-/**
- * 图片404/410(章节里没有这张图，重试也没用)
- */
-"notFound" | 
-/**
- * 本地错误(磁盘、元数据)，与站点无关
- */
-"local"
-export type ExportCbzEvent = { event: "Start"; data: { uuid: string; comicTitle: string; total: number } } | { event: "Progress"; data: { uuid: string; current: number } } | { event: "Error"; data: { uuid: string } } | { event: "End"; data: { uuid: string; comicId: number; chapterExportDir: string } }
-export type ExportPdfEvent = { event: "CreateStart"; data: { uuid: string; comicTitle: string; total: number } } | { event: "CreateProgress"; data: { uuid: string; current: number } } | { event: "CreateError"; data: { uuid: string } } | { event: "CreateEnd"; data: { uuid: string; comicId: number; chapterExportDir: string } } | { event: "MergeStart"; data: { uuid: string; comicTitle: string; total: number } } | { event: "MergeProgress"; data: { uuid: string; current: number } } | { event: "MergeError"; data: { uuid: string } } | { event: "MergeEnd"; data: { uuid: string; comicId: number; chapterExportDir: string } }
+export type ErrorKind =
+  /**
+   * 429被限流，站点在赶人
+   */
+  | 'rateLimited'
+  /**
+   * Cloudflare挑战页，请求已经被当机器人处理
+   */
+  | 'challenge'
+  /**
+   * 403等被拒绝访问
+   */
+  | 'blocked'
+  /**
+   * JM线路下线(接口返回非JSON，或404/410)，是唯一触发自动换线的类别
+   */
+  | 'domainDead'
+  /**
+   * 5xx服务器错误
+   */
+  | 'serverError'
+  /**
+   * 超时、连接失败等网络问题(不触发换线)
+   */
+  | 'network'
+  /**
+   * 200但内容不是图片(占位图/损坏数据)
+   */
+  | 'badResponse'
+  /**
+   * 图片404/410(章节里没有这张图，重试也没用)
+   */
+  | 'notFound'
+  /**
+   * 本地错误(磁盘、元数据)，与站点无关
+   */
+  | 'local'
+export type ExportCbzEvent =
+  | { event: 'Start'; data: { uuid: string; comicTitle: string; total: number } }
+  | { event: 'Progress'; data: { uuid: string; current: number } }
+  | { event: 'Error'; data: { uuid: string } }
+  | { event: 'End'; data: { uuid: string; comicId: number; chapterExportDir: string } }
+export type ExportPdfEvent =
+  | { event: 'CreateStart'; data: { uuid: string; comicTitle: string; total: number } }
+  | { event: 'CreateProgress'; data: { uuid: string; current: number } }
+  | { event: 'CreateError'; data: { uuid: string } }
+  | { event: 'CreateEnd'; data: { uuid: string; comicId: number; chapterExportDir: string } }
+  | { event: 'MergeStart'; data: { uuid: string; comicTitle: string; total: number } }
+  | { event: 'MergeProgress'; data: { uuid: string; current: number } }
+  | { event: 'MergeError'; data: { uuid: string } }
+  | { event: 'MergeEnd'; data: { uuid: string; comicId: number; chapterExportDir: string } }
 /**
  * 导出跳过模式
  */
-export type ExportSkipMode = 
-/**
- * 每次重新导出所有章节
- */
-"None" | 
-/**
- * 跳过本地已存在的导出文件
- */
-"SkipExisting" | 
-/**
- * 跳过曾导出过的章节（即使本地文件已删除）
- */
-"SkipExported"
+export type ExportSkipMode =
+  /**
+   * 每次重新导出所有章节
+   */
+  | 'None'
+  /**
+   * 跳过本地已存在的导出文件
+   */
+  | 'SkipExisting'
+  /**
+   * 跳过曾导出过的章节（即使本地文件已删除）
+   */
+  | 'SkipExported'
 export type FavoriteFolderRespData = { FID: string; UID: string; name: string }
-export type FavoriteSort = "FavoriteTime" | "UpdateTime"
-export type GetFavoriteResult = { list: ComicInFavorite[]; folderList: FavoriteFolderRespData[]; total: number; count: number }
-export type GetUserProfileRespData = { uid: string; username: string; email: string; emailverified: string; photo: string; fname: string; gender: string; message: string | null; coin: number; album_favorites: number; s: string; level_name: string; level: number; nextLevelExp: number; exp: string; expPercent: number; album_favorites_max: number; ad_free: boolean; charge: string; jar: string; invitation_qrcode: string; invitation_url: string; invited_cnt: string }
+export type FavoriteSort = 'FavoriteTime' | 'UpdateTime'
+export type GetFavoriteResult = {
+  list: ComicInFavorite[]
+  folderList: FavoriteFolderRespData[]
+  total: number
+  count: number
+}
+export type GetUserProfileRespData = {
+  uid: string
+  username: string
+  email: string
+  emailverified: string
+  photo: string
+  fname: string
+  gender: string
+  message: string | null
+  coin: number
+  album_favorites: number
+  s: string
+  level_name: string
+  level: number
+  nextLevelExp: number
+  exp: string
+  expPercent: number
+  album_favorites_max: number
+  ad_free: boolean
+  charge: string
+  jar: string
+  invitation_qrcode: string
+  invitation_url: string
+  invited_cnt: string
+}
 export type GetWeeklyInfoRespData = { categories: CategoryInWeeklyInfo[]; type: WeeklyType[] }
 export type GetWeeklyResult = { total: number; list: ComicInWeekly[] }
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key in string]: JsonValue }
 export type LastError = { kind: ErrorKind; message: string; atEpochMs: number }
 export type LogEvent = { jsonRaw: string }
-export type LogLevel = "TRACE" | "DEBUG" | "INFO" | "WARN" | "ERROR"
-export type LogMetadata = { timestamp: string; level: LogLevel; fields: { [key in string]: JsonValue }; target: string; filename: string; line_number: number; span?: JsonValue; spans?: LogSpan[] }
-export type LogSpan = ({ [key in string]: null | boolean | number | string | JsonValue[] | { [key in string]: JsonValue } }) & { name: string }
-export type ProxyMode = "System" | "NoProxy" | "Custom"
+export type LogLevel = 'TRACE' | 'DEBUG' | 'INFO' | 'WARN' | 'ERROR'
+export type LogMetadata = {
+  timestamp: string
+  level: LogLevel
+  fields: { [key in string]: JsonValue }
+  target: string
+  filename: string
+  line_number: number
+  span?: JsonValue
+  spans?: LogSpan[]
+}
+export type LogSpan = {
+  [key in string]: null | boolean | number | string | JsonValue[] | { [key in string]: JsonValue }
+} & { name: string }
+export type ProxyMode = 'System' | 'NoProxy' | 'Custom'
 /**
  * 会话里的一段连续页面(一本漫画的某个章节，或打开文件夹时的全部页面)
  */
-export type ReaderChapterInfo = { title: string; 
-/**
- * 这段页面在整份页面列表中的起始下标
- */
-pageStart: number; 
-/**
- * 这段页面包含的页数
- */
-pageCount: number }
+export type ReaderChapterInfo = {
+  title: string
+  /**
+   * 这段页面在整份页面列表中的起始下标
+   */
+  pageStart: number
+  /**
+   * 这段页面包含的页数
+   */
+  pageCount: number
+}
 /**
  * 阅读器会话里一次打开的页面集合的来源类型
  */
-export type ReaderKind = 
-/**
- * 图片文件夹(已下载的章节或任意文件夹)
- */
-"folder" | 
-/**
- * CBZ压缩档(zip)
- */
-"cbz" | 
-/**
- * PDF整档，页面由前端pdf.js渲染，协议只负责把整个文件交给前端
- */
-"pdf"
+export type ReaderKind =
+  /**
+   * 图片文件夹(已下载的章节或任意文件夹)
+   */
+  | 'folder'
+  /**
+   * CBZ压缩档(zip)
+   */
+  | 'cbz'
+  /**
+   * PDF整档，页面由前端pdf.js渲染，协议只负责把整个文件交给前端
+   */
+  | 'pdf'
 /**
  * 打开阅读器会话时回传给前端的信息(带token的完整版本)
  */
-export type ReaderSessionInfo = { token: string; kind: ReaderKind; title: string; sourcePath: string; pageCount: number; chapters: ReaderChapterInfo[] }
+export type ReaderSessionInfo = {
+  token: string
+  kind: ReaderKind
+  title: string
+  sourcePath: string
+  pageCount: number
+  chapters: ReaderChapterInfo[]
+}
 export type RelatedListRespData = { id: string; author: string; name: string; image: string }
 /**
  * 搜索模式: 按关键词或按作者(接口的main_tag参数)
  */
-export type SearchMode = "Keyword" | "Author"
+export type SearchMode = 'Keyword' | 'Author'
 export type SearchResult = { searchQuery: string; total: number; content: ComicInSearch[] }
 export type SearchResultVariant = { SearchResult: SearchResult } | { Comic: Comic }
-export type SearchSort = "Latest" | "View" | "Picture" | "Like"
+export type SearchSort = 'Latest' | 'View' | 'Picture' | 'Like'
 /**
  * 本地收藏的一本漫画(自定义漫画源没有网站收藏时，收藏保存在本地)
  */
-export type SourceFavoriteItem = { sourceId: string; sourceName: string; 
-/**
- * 漫画在来源站点中的ID
- */
-comicId: string; title: string; author?: string | null; 
-/**
- * 收藏时的封面地址，打开漫画时会重新获取详情
- */
-cover?: SourceImage | null; 
-/**
- * 收藏时间(unix毫秒)
- */
-addedAt: number }
+export type SourceFavoriteItem = {
+  sourceId: string
+  sourceName: string
+  /**
+   * 漫画在来源站点中的ID
+   */
+  comicId: string
+  title: string
+  author?: string | null
+  /**
+   * 收藏时的封面地址，打开漫画时会重新获取详情
+   */
+  cover?: SourceImage | null
+  /**
+   * 收藏时间(unix毫秒)
+   */
+  addedAt: number
+}
 /**
  * 漫画源文件
  */
-export type SourceFile = { 
-/**
- * 唯一ID，同时也是文件名
- */
-id?: string; name?: string; enabled?: boolean; 
-/**
- * 用户填写的设置项，具体有哪些设置项由extractor的`settingsSchema`决定
- */
-settings?: JsonValue; 
-/**
- * extractor脚本
- */
-script?: string; 
-/**
- * 创建时间(unix毫秒)
- */
-createdAt?: number; 
-/**
- * 更新时间(unix毫秒)
- */
-updatedAt?: number }
+export type SourceFile = {
+  /**
+   * 唯一ID，同时也是文件名
+   */
+  id?: string
+  name?: string
+  enabled?: boolean
+  /**
+   * 用户填写的设置项，具体有哪些设置项由extractor的`settingsSchema`决定
+   */
+  settings?: JsonValue
+  /**
+   * extractor脚本
+   */
+  script?: string
+  /**
+   * 创建时间(unix毫秒)
+   */
+  createdAt?: number
+  /**
+   * 更新时间(unix毫秒)
+   */
+  updatedAt?: number
+}
 /**
  * 健康快照(本机API与界面的健康条都用它)
  */
-export type SourceHealthSnapshot = { sourceKey: string; status: BreakerStatus; cooldownUntilEpochMs: number | null; slowLevel: number; openStreak: number; lastError: LastError | null }
-export type SourceHttpBody = { json: JsonValue } | { form: { [key in string]: string } } | { text: string } | 
-/**
- * base64编码的二进制内容
- */
-{ bytes: string }
+export type SourceHealthSnapshot = {
+  sourceKey: string
+  status: BreakerStatus
+  cooldownUntilEpochMs: number | null
+  slowLevel: number
+  openStreak: number
+  lastError: LastError | null
+}
+export type SourceHttpBody =
+  | { json: JsonValue }
+  | { form: { [key in string]: string } }
+  | { text: string }
+  /**
+   * base64编码的二进制内容
+   */
+  | { bytes: string }
 /**
  * extractor发出的http请求
  */
-export type SourceHttpRequest = { url: string; 
-/**
- * http方法，为空时为`GET`
- */
-method?: string; headers?: { [key in string]: string }; 
-/**
- * 查询参数
- */
-query?: { [key in string]: JsonValue }; body?: SourceHttpBody | null; responseType?: SourceHttpResponseType; 
-/**
- * 超时时间(秒)，默认30秒
- */
-timeoutSec?: number | null }
+export type SourceHttpRequest = {
+  url: string
+  /**
+   * http方法，为空时为`GET`
+   */
+  method?: string
+  headers?: { [key in string]: string }
+  /**
+   * 查询参数
+   */
+  query?: { [key in string]: JsonValue }
+  body?: SourceHttpBody | null
+  responseType?: SourceHttpResponseType
+  /**
+   * 超时时间(秒)，默认30秒
+   */
+  timeoutSec?: number | null
+}
 /**
  * extractor收到的http响应
  */
-export type SourceHttpResponse = { status: number; 
-/**
- * 响应头，key为小写
- */
-headers: { [key in string]: string }; 
-/**
- * 重定向后的最终url
- */
-url: string; 
-/**
- * 根据请求的`responseType`不同，为文本字符串、JSON或base64编码的二进制字符串
- */
-data: JsonValue; 
-/**
- * `data`是否为成功解析的JSON
- * `responseType`为Json但响应内容不是JSON时(接口出错时经常返回html或纯文本)，`data`为响应的原文
- */
-isJson: boolean }
-export type SourceHttpResponseType = "text" | "json" | "bytes"
+export type SourceHttpResponse = {
+  status: number
+  /**
+   * 响应头，key为小写
+   */
+  headers: { [key in string]: string }
+  /**
+   * 重定向后的最终url
+   */
+  url: string
+  /**
+   * 根据请求的`responseType`不同，为文本字符串、JSON或base64编码的二进制字符串
+   */
+  data: JsonValue
+  /**
+   * `data`是否为成功解析的JSON
+   * `responseType`为Json但响应内容不是JSON时(接口出错时经常返回html或纯文本)，`data`为响应的原文
+   */
+  isJson: boolean
+}
+export type SourceHttpResponseType = 'text' | 'json' | 'bytes'
 /**
  * 一张图片及其请求头
  */
@@ -919,74 +1153,71 @@ export type SourceImage = { url: string; headers?: { [key in string]: string } }
 /**
  * extractor解析出来的一页图片
  */
-export type SourcePage = { url: string; 
-/**
- * 重排图片分块的数量，`0`表示图片不需要重排
- */
-blockNum?: number; 
-/**
- * 请求这一页图片时需要携带的请求头，会覆盖`img_headers`中的同名请求头
- */
-headers?: { [key in string]: string } }
-export type UpdateDownloadedComicsEvent = { event: "GetComicStart"; data: { total: number } } | { event: "GetComicProgress"; data: { current: number; total: number } } | { event: "CreateDownloadTasksStart"; data: { comicId: number; comicTitle: string; current: number; total: number } } | { event: "CreateDownloadTaskProgress"; data: { comicId: number; current: number } } | { event: "CreateDownloadTasksEnd"; data: { comicId: number } } | { event: "GetComicEnd" }
+export type SourcePage = {
+  url: string
+  /**
+   * 重排图片分块的数量，`0`表示图片不需要重排
+   */
+  blockNum?: number
+  /**
+   * 请求这一页图片时需要携带的请求头，会覆盖`img_headers`中的同名请求头
+   */
+  headers?: { [key in string]: string }
+}
+export type UpdateDownloadedComicsEvent =
+  | { event: 'GetComicStart'; data: { total: number } }
+  | { event: 'GetComicProgress'; data: { current: number; total: number } }
+  | { event: 'CreateDownloadTasksStart'; data: { comicId: number; comicTitle: string; current: number; total: number } }
+  | { event: 'CreateDownloadTaskProgress'; data: { comicId: number; current: number } }
+  | { event: 'CreateDownloadTasksEnd'; data: { comicId: number } }
+  | { event: 'GetComicEnd' }
 export type WeeklyType = { id: string; title: string }
 
 /** tauri-specta globals **/
 
-import {
-	invoke as TAURI_INVOKE,
-	Channel as TAURI_CHANNEL,
-} from "@tauri-apps/api/core";
-import * as TAURI_API_EVENT from "@tauri-apps/api/event";
-import { type WebviewWindow as __WebviewWindow__ } from "@tauri-apps/api/webviewWindow";
+import { invoke as TAURI_INVOKE, Channel as TAURI_CHANNEL } from '@tauri-apps/api/core'
+import * as TAURI_API_EVENT from '@tauri-apps/api/event'
+import { type WebviewWindow as __WebviewWindow__ } from '@tauri-apps/api/webviewWindow'
 
 type __EventObj__<T> = {
-	listen: (
-		cb: TAURI_API_EVENT.EventCallback<T>,
-	) => ReturnType<typeof TAURI_API_EVENT.listen<T>>;
-	once: (
-		cb: TAURI_API_EVENT.EventCallback<T>,
-	) => ReturnType<typeof TAURI_API_EVENT.once<T>>;
-	emit: null extends T
-		? (payload?: T) => ReturnType<typeof TAURI_API_EVENT.emit>
-		: (payload: T) => ReturnType<typeof TAURI_API_EVENT.emit>;
-};
+  listen: (cb: TAURI_API_EVENT.EventCallback<T>) => ReturnType<typeof TAURI_API_EVENT.listen<T>>
+  once: (cb: TAURI_API_EVENT.EventCallback<T>) => ReturnType<typeof TAURI_API_EVENT.once<T>>
+  emit: null extends T
+    ? (payload?: T) => ReturnType<typeof TAURI_API_EVENT.emit>
+    : (payload: T) => ReturnType<typeof TAURI_API_EVENT.emit>
+}
 
-export type Result<T, E> =
-	| { status: "ok"; data: T }
-	| { status: "error"; error: E };
+export type Result<T, E> = { status: 'ok'; data: T } | { status: 'error'; error: E }
 
-function __makeEvents__<T extends Record<string, any>>(
-	mappings: Record<keyof T, string>,
-) {
-	return new Proxy(
-		{} as unknown as {
-			[K in keyof T]: __EventObj__<T[K]> & {
-				(handle: __WebviewWindow__): __EventObj__<T[K]>;
-			};
-		},
-		{
-			get: (_, event) => {
-				const name = mappings[event as keyof T];
+function __makeEvents__<T extends Record<string, any>>(mappings: Record<keyof T, string>) {
+  return new Proxy(
+    {} as unknown as {
+      [K in keyof T]: __EventObj__<T[K]> & {
+        (handle: __WebviewWindow__): __EventObj__<T[K]>
+      }
+    },
+    {
+      get: (_, event) => {
+        const name = mappings[event as keyof T]
 
-				return new Proxy((() => {}) as any, {
-					apply: (_, __, [window]: [__WebviewWindow__]) => ({
-						listen: (arg: any) => window.listen(name, arg),
-						once: (arg: any) => window.once(name, arg),
-						emit: (arg: any) => window.emit(name, arg),
-					}),
-					get: (_, command: keyof __EventObj__<any>) => {
-						switch (command) {
-							case "listen":
-								return (arg: any) => TAURI_API_EVENT.listen(name, arg);
-							case "once":
-								return (arg: any) => TAURI_API_EVENT.once(name, arg);
-							case "emit":
-								return (arg: any) => TAURI_API_EVENT.emit(name, arg);
-						}
-					},
-				});
-			},
-		},
-	);
+        return new Proxy((() => {}) as any, {
+          apply: (_, __, [window]: [__WebviewWindow__]) => ({
+            listen: (arg: any) => window.listen(name, arg),
+            once: (arg: any) => window.once(name, arg),
+            emit: (arg: any) => window.emit(name, arg),
+          }),
+          get: (_, command: keyof __EventObj__<any>) => {
+            switch (command) {
+              case 'listen':
+                return (arg: any) => TAURI_API_EVENT.listen(name, arg)
+              case 'once':
+                return (arg: any) => TAURI_API_EVENT.once(name, arg)
+              case 'emit':
+                return (arg: any) => TAURI_API_EVENT.emit(name, arg)
+            }
+          },
+        })
+      },
+    },
+  )
 }
