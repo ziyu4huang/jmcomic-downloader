@@ -5,11 +5,12 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{AppHandle, Manager};
 
-// 2026-12-05实测可用的线路，`www.cdnutc.cc`当时频繁返回500，所以排在最后
-pub(crate) const API_DOMAIN_1: &str = "www.cdnhth.net";
-pub(crate) const API_DOMAIN_2: &str = "www.cdngwc.net";
-pub(crate) const API_DOMAIN_3: &str = "www.cdnbea.net";
-pub(crate) const API_DOMAIN_4: &str = "www.cdngwc.club";
+// 2026-12-09按JM官方域名服务的最新清单更新(旧的cdnhth.net/cdnbea.net已从清单移除)，
+// 实测: cdngwc.net/club全稳，cdnutc.club约八成，cdnutc.me与cdnutc.cc约四成，flaky的排后面
+pub(crate) const API_DOMAIN_1: &str = "www.cdngwc.net";
+pub(crate) const API_DOMAIN_2: &str = "www.cdngwc.club";
+pub(crate) const API_DOMAIN_3: &str = "www.cdnutc.club";
+pub(crate) const API_DOMAIN_4: &str = "www.cdnutc.me";
 pub(crate) const API_DOMAIN_5: &str = "www.cdnutc.cc";
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]

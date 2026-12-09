@@ -240,7 +240,11 @@ impl JmClient {
         }
         if status == StatusCode::OK {
             // 200但不是JSON: 线路下线的典型表现
-            let looks_json = body.trim_start().starts_with('{') || body.trim_start().starts_with('[');
+            // 例外: chapter_view_template(取scramble_id)的正常回应本来就是HTML，
+            // 不能当线路下线——否则每次下载都被误判domainDead，五条线路全被轮换标记成死线
+            let looks_json = body.trim_start().starts_with('{')
+                || body.trim_start().starts_with('[')
+                || path == ApiPath::GetScrambleId.as_str();
             if !looks_json {
                 let site_error = SiteError::domain_dead(&body);
                 if reportable {
