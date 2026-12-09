@@ -465,8 +465,6 @@ const en: typeof zhCN = {
 
   sourceStore: {
     pickSource: 'Add and enable a source in `Manage sources` first',
-    searchInProgress: 'A search is already running, please wait',
-    listInProgress: 'A list is already loading, please wait',
     reloadPick: 'Select a comic from a custom source first',
     sourceMissing: 'The source of this comic is missing or disabled, cannot download',
     resolveStoppedEarly: 'Consecutive resolve failures, stopped remaining chapters (site may be down or rate-limiting). Try again later',

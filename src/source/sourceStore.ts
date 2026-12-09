@@ -4,6 +4,7 @@
  */
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
+import type { Ref } from 'vue'
 import { commands } from '../bindings.ts'
 import type { ChapterInfo, Comic, JsonValue, SourceFavoriteItem, SourceImage } from '../bindings.ts'
 import { extractorHost } from './extractorHost.ts'
@@ -86,6 +87,10 @@ export const useSourceStore = defineStore('sourceStore', () => {
   const hasMore = ref(false)
   const searchPage = ref(1)
   const searching = ref(false)
+  /** 搜索结果的序号: 切源/换关键词后旧请求的结果作废，只有最新一次的写入生效 */
+  let searchSeq = 0
+  /** 正在进行的搜索个数(`search`/`searchAuthor`/`latest`共用一个spinner) */
+  const searchInFlight = { value: 0 }
   /** `章节详情`分页中选中的漫画在来源站点上的详情(封面地址等) */
   const pickedDetail = ref<SourceComicDetail>()
 
@@ -97,6 +102,12 @@ export const useSourceStore = defineStore('sourceStore', () => {
   const browseHasMore = ref(false)
   const browsePage = ref(1)
   const browseSearching = ref(false)
+  /** 浏览分页搜索结果的序号: 搜索与作者搜索写同一份结果，换关键词/换源后旧结果作废 */
+  let browseSearchSeq = 0
+  /** 浏览分页清单内容的序号: 切源/换清单后旧请求的结果作废 */
+  let browseListSeq = 0
+  /** 浏览分页正在进行的加载个数(搜索与清单共用一个spinner) */
+  const browseInFlight = { value: 0 }
   /** 每周必看分页的清单内容 */
   const browseListComics = ref<SourceComicSummary[]>([])
   const browseListHasMore = ref(false)
@@ -300,25 +311,38 @@ export const useSourceStore = defineStore('sourceStore', () => {
     })
   }
 
+  /** 正在进行的加载个数: 同一区域的请求并发时，全部结束才熄灭spinner */
+  function beginLoad(flag: Ref<boolean>, counter: { value: number }) {
+    counter.value++
+    flag.value = true
+  }
+
+  function endLoad(flag: Ref<boolean>, counter: { value: number }) {
+    counter.value--
+    if (counter.value <= 0) {
+      counter.value = 0
+      flag.value = false
+    }
+  }
+
   async function search(keyword: string, page: number): Promise<InvokeOutcome<SourceSearchResult>> {
     const source = currentSource.value
     if (source === undefined) {
       return failure(new Error(t('sourceStore.pickSource')))
     }
-    if (searching.value) {
-      return failure(new Error(t('sourceStore.searchInProgress')))
-    }
 
-    searching.value = true
+    // 换源/换关键词后旧请求的结果作废，只有最新一次的写入生效(latest-wins)
+    const seq = ++searchSeq
+    beginLoad(searching, searchInFlight)
     try {
       const outcome = await run(source, (input) => extractorHost.search(input, keyword, page))
-      if (outcome.ok) {
+      if (outcome.ok && seq === searchSeq) {
         applySearchResult(outcome.data, page)
         logSource(source.id, 'info', t('sourceStore.searchSuccess', { count: outcome.data.comics.length, ms: outcome.elapsedMs }))
       }
       return outcome
     } finally {
-      searching.value = false
+      endLoad(searching, searchInFlight)
     }
   }
 
@@ -328,20 +352,18 @@ export const useSourceStore = defineStore('sourceStore', () => {
     if (source === undefined) {
       return failure(new Error(t('sourceStore.pickSource')))
     }
-    if (searching.value) {
-      return failure(new Error(t('sourceStore.searchInProgress')))
-    }
 
-    searching.value = true
+    const seq = ++searchSeq
+    beginLoad(searching, searchInFlight)
     try {
       const outcome = await run(source, (input) => extractorHost.searchAuthor(input, keyword, page))
-      if (outcome.ok) {
+      if (outcome.ok && seq === searchSeq) {
         applySearchResult(outcome.data, page)
         logSource(source.id, 'info', t('sourceStore.authorSearchSuccess', { count: outcome.data.comics.length, ms: outcome.elapsedMs }))
       }
       return outcome
     } finally {
-      searching.value = false
+      endLoad(searching, searchInFlight)
     }
   }
 
@@ -350,19 +372,17 @@ export const useSourceStore = defineStore('sourceStore', () => {
     if (source === undefined) {
       return failure(new Error(t('sourceStore.pickSource')))
     }
-    if (searching.value) {
-      return failure(new Error(t('sourceStore.searchInProgress')))
-    }
 
-    searching.value = true
+    const seq = ++searchSeq
+    beginLoad(searching, searchInFlight)
     try {
       const outcome = await run(source, (input) => extractorHost.latest(input, page))
-      if (outcome.ok) {
+      if (outcome.ok && seq === searchSeq) {
         applySearchResult(outcome.data, page)
       }
       return outcome
     } finally {
-      searching.value = false
+      endLoad(searching, searchInFlight)
     }
   }
 
@@ -385,20 +405,17 @@ export const useSourceStore = defineStore('sourceStore', () => {
     keyword: string,
     page: number,
   ): Promise<InvokeOutcome<SourceSearchResult>> {
-    if (browseSearching.value) {
-      return failure(new Error(t('sourceStore.searchInProgress')))
-    }
-
-    browseSearching.value = true
+    const seq = ++browseSearchSeq
+    beginLoad(browseSearching, browseInFlight)
     try {
       const outcome = await run(source, (input) => extractorHost.search(input, keyword, page))
-      if (outcome.ok) {
+      if (outcome.ok && seq === browseSearchSeq) {
         applyBrowseResult(outcome.data, page)
         logSource(source.id, 'info', t('sourceStore.searchSuccess', { count: outcome.data.comics.length, ms: outcome.elapsedMs }))
       }
       return outcome
     } finally {
-      browseSearching.value = false
+      endLoad(browseSearching, browseInFlight)
     }
   }
 
@@ -408,20 +425,17 @@ export const useSourceStore = defineStore('sourceStore', () => {
     keyword: string,
     page: number,
   ): Promise<InvokeOutcome<SourceSearchResult>> {
-    if (browseSearching.value) {
-      return failure(new Error(t('sourceStore.searchInProgress')))
-    }
-
-    browseSearching.value = true
+    const seq = ++browseSearchSeq
+    beginLoad(browseSearching, browseInFlight)
     try {
       const outcome = await run(source, (input) => extractorHost.searchAuthor(input, keyword, page))
-      if (outcome.ok) {
+      if (outcome.ok && seq === browseSearchSeq) {
         applyBrowseResult(outcome.data, page)
         logSource(source.id, 'info', t('sourceStore.authorSearchSuccess', { count: outcome.data.comics.length, ms: outcome.elapsedMs }))
       }
       return outcome
     } finally {
-      browseSearching.value = false
+      endLoad(browseSearching, browseInFlight)
     }
   }
 
@@ -447,21 +461,20 @@ export const useSourceStore = defineStore('sourceStore', () => {
     page: number,
     filters: Record<string, string>,
   ): Promise<InvokeOutcome<SourceSearchResult>> {
-    if (browseSearching.value) {
-      return failure(new Error(t('sourceStore.listInProgress')))
-    }
-
-    browseSearching.value = true
+    // 载入中切源/换清单时不再拒绝新请求，而是让旧请求的结果作废(latest-wins)，
+    // 否则旧清单的内容会写进新清单的列表里，界面卡在错误的漫画上
+    const seq = ++browseListSeq
+    beginLoad(browseSearching, browseInFlight)
     try {
       const outcome = await run(source, (input) => extractorHost.list(input, listId, page, filters))
-      if (outcome.ok) {
+      if (outcome.ok && seq === browseListSeq) {
         browseListComics.value = outcome.data.comics
         browseListHasMore.value = outcome.data.hasMore
         browseListPage.value = page
       }
       return outcome
     } finally {
-      browseSearching.value = false
+      endLoad(browseSearching, browseInFlight)
     }
   }
 

@@ -462,8 +462,6 @@ const zhCN = {
 
   sourceStore: {
     pickSource: '请先在`漫画源管理`中添加并启用一个漫画源',
-    searchInProgress: '有搜索正在进行，请稍后再试',
-    listInProgress: '有清单正在加载，请稍后再试',
     reloadPick: '请先选择一本来自自定义漫画源的漫画',
     sourceMissing: '这本漫画所属的漫画源不存在或已停用，无法下载',
     resolveStoppedEarly: '连续解析失败，已停止剩余章节的解析(站点可能故障或被限流)，请稍后重试',

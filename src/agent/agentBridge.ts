@@ -133,7 +133,13 @@ async function handleAction(action: string, args: unknown): Promise<JsonValue> {
       if (!isKnown) {
         throw new Error(`未知的漫画源: ${sourceId}(可选见getSourceSnapshot的sources，或jm)`)
       }
+      const changed = sourceStore.browseSourceId !== sourceId
       sourceStore.browseSourceId = sourceId
+      if (changed) {
+        // 与界面上的漫画源切换器行为一致: 换源后清空上一个漫画源的搜索/清单结果，
+        // 否则快照里会残留上一个漫画源的漫画，自动化工具读到误导性内容
+        sourceStore.clearBrowseResults()
+      }
       return sourceStore.browseSnapshot()
     }
     case 'setChapterOrdering': {

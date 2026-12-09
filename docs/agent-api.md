@@ -150,7 +150,7 @@ curl -s -X POST -H "$AUTH" -H 'Content-Type: application/json' \
 | `setProgressesPaneTab` | `{name}` | name ∈ uncompleted/completed/export |
 | `openDialog` / `closeDialog` | `{name}` | name ∈ log/about/login/settings/sourceManager/sourceEditor/comicMetaFix/reader；对话框未挂载时报错 |
 | `getSourceSnapshot` | 无 | 漫画源分页快照：`{sources, currentSourceId, comics(前50), searching, browse}`。`browse`是浏览分页(搜索/每周必看/收藏夹)共用的漫画源状态：`{sourceId, listId, lists:[{id,title}], comics(前20), hasMore, page, searching}`，`comics`是每周必看当前清单的内容 |
-| `setBrowseSource` | `{sourceId}`（`jm`=内置JM，其余为漫画源ID，见`getSourceSnapshot`的`sources`） | 切换浏览分页的漫画源并返回`browse`快照；每周必看会自动加载该漫画源的第一个清单，内容要轮询`getSourceSnapshot`的`browse.comics`。与当前漫画源相同时不会重新加载，需要重载时先切到别的再切回来 |
+| `setBrowseSource` | `{sourceId}`（`jm`=内置JM，其余为漫画源ID，见`getSourceSnapshot`的`sources`） | 切换浏览分页的漫画源并返回`browse`快照；换源时立即清空上一源的搜索/清单结果，每周必看会自动加载该漫画源的第一个清单，内容要轮询`getSourceSnapshot`的`browse.comics`。与当前漫画源相同时不会重新加载也不清空，需要重载时先切到别的再切回来 |
 | `setChapterOrdering` | `{sortMode?, filterAbnormal?, chapterType?}`（都省略即只读当前状态） | 章节排序快照；`sortMode` ∈ site/siteReversed/numberAsc/numberDesc，`chapterType` ∈ all/episode/volume |
 | `pickDownloadedComic` | `{comicId?}`（省略取第一本） | 打开本地库存的漫画到章节详情：`{pickedComicId, name, totalChapters}` |
 | `requestDeleteComic` | `{comicId?}`（省略取第一本） | 打开删除确认框`comicDeleteConfirm`(可用openDialog/closeDialog开关)：`{comicId, name, totalChapters, openDialogs}`；确认删除走`DELETE /api/downloaded-comics/{comicId}` |

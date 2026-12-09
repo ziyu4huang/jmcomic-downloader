@@ -464,8 +464,6 @@ const zhTW: typeof zhCN = {
 
   sourceStore: {
     pickSource: '請先在`漫畫源管理`中新增並啟用一個漫畫源',
-    searchInProgress: '有搜尋正在進行，請稍後再試',
-    listInProgress: '有清單正在載入，請稍後再試',
     reloadPick: '請先選擇一本來自自訂漫畫源的漫畫',
     sourceMissing: '這本漫畫所屬的漫畫源不存在或已停用，無法下載',
     resolveStoppedEarly: '連續解析失敗，已停止剩餘章節的解析（站點可能故障或被限流），請稍後重試',

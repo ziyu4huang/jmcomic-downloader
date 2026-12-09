@@ -46,10 +46,17 @@ watch(
   },
 )
 
+/** 每周必看的请求序号: 快速切换分类/类型时旧请求的结果作废，避免旧内容盖掉新内容 */
+let weeklySeq = 0
+
 async function getWeekly() {
+  const seq = ++weeklySeq
   const result = await commands.getWeekly(selectedCategoryId.value, currentWeeklyTypeId.value)
   if (result.status === 'error') {
     console.error(result.error)
+    return
+  }
+  if (seq !== weeklySeq) {
     return
   }
 
