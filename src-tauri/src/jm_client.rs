@@ -32,7 +32,9 @@ use crate::utils;
 
 pub const IMAGE_DOMAIN: &str = "cdn-msp2.jmapiproxy2.cc";
 
-const APP_TOKEN_SECRET: &str = "18comicAPP";
+// 2026-12-09晚JM开始按版本号灰名单拒绝旧客户端(静默回空数据)后，对齐jmcomic库的最新常量:
+// token签名密钥从`18comicAPP`换成了与数据密钥相同的值，版本号也要跟得上最新app
+const APP_TOKEN_SECRET: &str = "185Hcomic3PAPP7R";
 const APP_TOKEN_SECRET_2: &str = "18comicAPPContent";
 const APP_DATA_SECRET: &str = "185Hcomic3PAPP7R";
 /// JM官方域名服务的解密密钥(与jmcomic Python库一致)
@@ -43,7 +45,7 @@ const API_DOMAIN_SERVER_URLS: [&str; 3] = [
     "https://rup4a04-c02.tos-cn-hongkong.bytepluses.com/newsvr-2025.txt",
     "https://rup4a04-c03.tos-cn-beijing.bytepluses.com.cn/newsvr-2025.txt",
 ];
-const APP_VERSION: &str = "2.0.13";
+const APP_VERSION: &str = "2.1.14";
 
 #[derive(Debug, Clone, PartialEq)]
 enum ApiPath {
@@ -56,6 +58,8 @@ enum ApiPath {
     GetFavoriteFolder,
     GetWeeklyInfo,
     GetWeekly,
+    /// 禁漫app的setting请求: 返回最新版本号(jm3_version)等配置，版本号发现走它
+    GetSetting,
 }
 impl ApiPath {
     fn as_str(&self) -> &'static str {
@@ -71,6 +75,7 @@ impl ApiPath {
             ApiPath::GetFavoriteFolder => "/favorite",
             ApiPath::GetWeeklyInfo => "/week",
             ApiPath::GetWeekly => "/week/filter",
+            ApiPath::GetSetting => "/setting",
         }
     }
 }
@@ -87,6 +92,9 @@ pub struct JmClient {
     dead_lines: Arc<RwLock<Vec<String>>>,
     /// 从JM官方域名服务动态发现的线路(空=还没发现过)，轮换时追加进线路池
     dynamic_lines: Arc<RwLock<Vec<String>>>,
+    /// 从`/setting`动态跟隨的最新app版本号(空=还没发现过，用内置APP_VERSION)。
+    /// JM按版本号灰名单拒绝旧客户端，版本号更新不用等发新版
+    dynamic_version: Arc<RwLock<Option<String>>>,
 }
 
 /// JM接口的响应: 状态码与已读好的正文(jm_request里完成分类与guard统计)
@@ -112,7 +120,16 @@ impl JmClient {
             line_override: Arc::new(RwLock::new(None)),
             dead_lines: Arc::new(RwLock::new(Vec::new())),
             dynamic_lines: Arc::new(RwLock::new(Vec::new())),
+            dynamic_version: Arc::new(RwLock::new(None)),
         }
+    }
+
+    /// 当前生效的tokenparam版本号: 动态发现的优先，否则用内置值
+    fn effective_app_version(&self) -> String {
+        self.dynamic_version
+            .read()
+            .clone()
+            .unwrap_or_else(|| APP_VERSION.to_string())
     }
 
     /// 当前生效的接口线路: 自动换线的覆盖优先，否则用用户配置的线路
@@ -150,6 +167,28 @@ impl JmClient {
             }
         }
         None
+    }
+
+    /// 从`/setting`发现JM最新app版本号并应用。JM按版本号灰名单时，旧版本的
+    /// album/chapter请求会被静默回空数据(`code:200, data:[]`，2026-12-09晚实测)；
+    /// `/setting`本身不做版本检查且返回最新版本号(jm3_version)，跟隨它就不用等发新版。
+    /// 成功返回发现的版本号；`/setting`也拿不到时返回`None`
+    async fn discover_and_apply_dynamic_version(&self) -> Option<String> {
+        let ts = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
+        let http_resp = self
+            .jm_request_once(reqwest::Method::GET, ApiPath::GetSetting, None, None, ts)
+            .await
+            .ok()?;
+        let version = parse_setting_jm3_version(ts, &http_resp.body)?;
+        let mut current = self.dynamic_version.write();
+        if current.as_deref() != Some(version.as_str()) {
+            tracing::warn!(
+                err_title = "JM版本号已动态跟隨",
+                message = format!("从`/setting`发现JM最新app版本号为`{version}`，后续请求的tokenparam自动使用它")
+            );
+            *current = Some(version.clone());
+        }
+        Some(version)
     }
 
     /// 内置线路全灭时从JM官方域名服务拉最新线路清单并应用。
@@ -225,7 +264,35 @@ impl JmClient {
         form: Option<serde_json::Value>,
         ts: u64,
     ) -> eyre::Result<JmHttpResponse> {
-        let tokenparam = format!("{ts},{APP_VERSION}");
+        // 最多两轮: 第一轮被版本灰名单静默拒绝(code:200,data:[])时，从`/setting`发现
+        // 最新版本号后重试一轮；`/setting`自己不参与(它是版本号发现通道，不会拒绝)
+        for attempt in 0..2u8 {
+            let resp = self
+                .jm_request_once(method.clone(), path.clone(), query.clone(), form.clone(), ts)
+                .await?;
+            if attempt == 0 && path != ApiPath::GetSetting && looks_silently_rejected(&resp.body) {
+                tracing::warn!(
+                    err_title = "JM返回空数据",
+                    message = format!("接口`{}`被JM按版本号灰名单静默拒绝，尝试从`/setting`发现最新版本号后重试", path.as_str())
+                );
+                if self.discover_and_apply_dynamic_version().await.is_some() {
+                    continue;
+                }
+            }
+            return Ok(resp);
+        }
+        unreachable!("循环恰好两轮，第二轮必然返回")
+    }
+
+    async fn jm_request_once(
+        &self,
+        method: reqwest::Method,
+        path: ApiPath,
+        query: Option<serde_json::Value>,
+        form: Option<serde_json::Value>,
+        ts: u64,
+    ) -> eyre::Result<JmHttpResponse> {
+        let tokenparam = format!("{ts},{}", self.effective_app_version());
         let token = if path == ApiPath::GetScrambleId {
             utils::md5_hex(&format!("{ts}{APP_TOKEN_SECRET_2}"))
         } else {
@@ -904,6 +971,32 @@ fn parse_domain_server_response(text: &str) -> Option<Vec<String>> {
     }
 }
 
+/// JM按版本号灰名单的静默拒绝长相: `{"code":200,"data":[]}`(data是空数组)。
+/// 正常成功时data是AES加密字符串，正常业务错误时code不是200——都不是这个长相
+fn looks_silently_rejected(body: &str) -> bool {
+    match serde_json::from_str::<serde_json::Value>(body.trim()) {
+        Ok(value) => {
+            value.get("code").and_then(|code| code.as_i64()) == Some(200)
+                && value.get("data").map(|data| data.is_array()) == Some(true)
+        }
+        Err(_) => false,
+    }
+}
+
+/// 解析`/setting`的响应: data是AES加密字符串(密钥与业务数据相同)，解密后取`jm3_version`(最新app版本号)
+fn parse_setting_jm3_version(ts: u64, body: &str) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_str(body.trim()).ok()?;
+    let data = value.get("data")?.as_str()?;
+    let json_text = decrypt_data(ts, data).ok()?;
+    let value: serde_json::Value = serde_json::from_str(json_text.trim()).ok()?;
+    let version = value.get("jm3_version")?.as_str()?.to_string();
+    if version.is_empty() {
+        None
+    } else {
+        Some(version)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -920,5 +1013,27 @@ mod tests {
     #[test]
     fn 域名服务响应缺Server时返回空() {
         assert_eq!(parse_domain_server_response("not-base64!!"), None);
+    }
+
+    /// 版本灰名单的静默拒绝长相: code:200且data是空数组
+    #[test]
+    fn 空数组静默拒绝的判定() {
+        assert!(looks_silently_rejected(r#"{"code":200,"data":[],"error_msg":""}"#));
+        // 正常成功: data是加密字符串
+        assert!(!looks_silently_rejected(r#"{"code":200,"data":"SuexwmjkiGxw"}"#));
+        // 业务错误: code不是200
+        assert!(!looks_silently_rejected(r#"{"code":401,"data":[]}"#));
+        // 非JSON(challenge页HTML等)
+        assert!(!looks_silently_rejected("<html>cf</html>"));
+    }
+
+    /// `/setting`响应解析: 加密data解出jm3_version(密文用同款密钥按ts=1234567890预制)
+    #[test]
+    fn 解析setting响应的jm3_version() {
+        let body = r#"{"code":200,"data":"N5WdjA26r2wTbZZsRFLcD42GulyF2bbZPzo/2ff4pQo=","error_msg":""}"#;
+        let version = parse_setting_jm3_version(1234567890, body).expect("解析失败");
+        assert_eq!(version, "9.9.9");
+        // data不是字符串(空数组=被拒绝的setting)时返回None
+        assert_eq!(parse_setting_jm3_version(1, r#"{"code":200,"data":[]}"#), None);
     }
 }
