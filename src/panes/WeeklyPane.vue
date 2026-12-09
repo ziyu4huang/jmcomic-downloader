@@ -146,6 +146,11 @@ async function loadLists() {
   currentListId.value = ''
   filterValues.value = {}
   lists.value = await sourceStore.loadListDefs(source)
+  // 拿定义期间用户已切到别的漫画源时，旧源的后到结果作废——
+  // 否则它会覆盖新源选中的清单标签和内容，面板卡在两个漫画源的混合状态上
+  if (sourceStore.browseSourceId !== source.id) {
+    return
+  }
   listLoaded.value = true
 
   const first = lists.value[0]
