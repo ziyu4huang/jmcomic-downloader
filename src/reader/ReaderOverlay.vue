@@ -7,6 +7,8 @@ import {
   PhCornersOut,
   PhCaretDoubleLeft,
   PhCaretDoubleRight,
+  PhCaretLeft,
+  PhCaretRight,
   PhFilePlus,
   PhFolderPlus,
   PhMagnifyingGlassPlus,
@@ -372,6 +374,18 @@ watch(
 const chapterOptions = computed(() =>
   (store.session?.chapters ?? []).map((chapter, index) => ({ label: chapter.title, value: index })),
 )
+
+// 章末銜接提示: 多章节会话且还有下一章，当前跨页含本章最后一页(即正跨过章界)时显示。
+// 会话是全章节连续拼接的，翻页本来就能跨章，提示条给的是「明确跳到下一章开头」的快捷
+const chapterEndHint = computed(() => {
+  const chapters = store.session?.chapters ?? []
+  if (chapters.length <= 1 || !store.hasNextChapter) {
+    return false
+  }
+  const next = chapters[store.chapterIndex + 1]
+  const spread = store.spreads[store.spreadIndex]
+  return next !== undefined && spread !== undefined && spread.pages.includes(next.pageStart - 1)
+})
 
 const indicatorText = computed(() => {
   const display = singleMode.value ? { left: undefined, right: store.pageIndex } : curDisplay.value
@@ -747,6 +761,14 @@ onBeforeUnmount(() => {
             </div>
           </template>
         </div>
+        <!-- 章末銜接提示: 读到最后一跨页时提示继续下一章(翻页与条漫滚动两种模式都覆盖) -->
+        <button
+          v-if="chapterEndHint"
+          class="chapter-end-hint"
+          :aria-label="t('reader.nextChapterHint', { title: store.nextChapterTitle ?? '' })"
+          @click.stop="store.goToChapter(store.chapterIndex + 1)">
+          {{ t('reader.nextChapterHint', { title: store.nextChapterTitle ?? '' }) }} →
+        </button>
       </div>
 
       <!-- 工具栏：无操作几秒后自动滑出隐藏(可关)，鼠标动一下就回来；关闭按钮在右上角常驻 -->
@@ -768,6 +790,27 @@ onBeforeUnmount(() => {
           :options="chapterOptions"
           :aria-label="t('reader.chapter')"
           @update:value="(value: number) => store.goToChapter(value)" />
+        <!-- 章节銜接: 相邻章节直接跳，不用打开下拉再选 -->
+        <n-button
+          v-if="(store.session?.chapters.length ?? 0) > 1"
+          quaternary
+          circle
+          size="small"
+          :aria-label="t('reader.prevChapter')"
+          :disabled="!store.hasPrevChapter"
+          @click="store.goToChapter(store.chapterIndex - 1)">
+          <n-icon><PhCaretLeft /></n-icon>
+        </n-button>
+        <n-button
+          v-if="(store.session?.chapters.length ?? 0) > 1"
+          quaternary
+          circle
+          size="small"
+          :aria-label="t('reader.nextChapter')"
+          :disabled="!store.hasNextChapter"
+          @click="store.goToChapter(store.chapterIndex + 1)">
+          <n-icon><PhCaretRight /></n-icon>
+        </n-button>
         <n-radio-group
           v-if="(store.session?.chapters.length ?? 0) > 1"
           size="small"
@@ -1114,6 +1157,32 @@ onBeforeUnmount(() => {
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
   min-width: 96px;
   text-align: center;
+}
+
+/* 章末銜接提示: 底部中央胶囊按钮，读到最后一跨页时提示继续下一章 */
+.chapter-end-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  max-width: 70%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(20, 20, 24, 0.82);
+  color: #f4f5f9;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 8px 18px;
+  border-radius: 999px;
+  cursor: pointer;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
+  z-index: 30;
+}
+
+.chapter-end-hint:hover {
+  background: rgba(60, 60, 66, 0.9);
 }
 
 .zoom-group {

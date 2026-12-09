@@ -22,6 +22,13 @@ import {
   type ChapterSortMode,
   type ChapterTypeFilter,
 } from '../panes/ChapterPane/chapterOrdering.ts'
+import {
+  DOWNLOADED_SORT_MODES,
+  downloadedOrderingState,
+  visibleDownloadedComics,
+  type DownloadedSortMode,
+} from '../panes/DownloadedPane/downloadedOrdering.ts'
+import { pauseAllDownloadTasks, resumeAllDownloadTasks } from '../panes/ProgressesPane/batchOps.ts'
 
 /** agentBridge执行成功时回传的结果(type alias才能赋给`JsonValue`) */
 type OkResult = {
@@ -79,6 +86,8 @@ async function handleAction(action: string, args: unknown): Promise<JsonValue> {
                 isDownloaded: pickedComic.isDownloaded ?? false,
               },
         chapterOrdering: chapterOrderingSnapshot(pickedComic?.chapterInfos ?? []),
+        downloaded: await downloadedSnapshot(),
+        progresses: progressesSnapshot(),
         reader: useReaderStore().snapshot(),
       }
     }
@@ -168,6 +177,25 @@ async function handleAction(action: string, args: unknown): Promise<JsonValue> {
       }
       const store = useStore()
       return chapterOrderingSnapshot(store.pickedComic?.chapterInfos ?? [])
+    }
+    case 'setDownloadedOrdering': {
+      // 改本地库存的搜索/排序，DownloadedPane的搜索框与排序下拉是同一份状态
+      const ordering = downloadedOrderingState()
+      const searchValue = parsed['search']
+      if (searchValue !== undefined) {
+        if (typeof searchValue !== 'string') {
+          throw new Error('参数`search`必须是字符串')
+        }
+        ordering.search.value = searchValue
+      }
+      const sortModeValue = parsed['sortMode']
+      if (sortModeValue !== undefined) {
+        if (typeof sortModeValue !== 'string' || !DOWNLOADED_SORT_MODES.includes(sortModeValue as DownloadedSortMode)) {
+          throw new Error(`未知的库存排序方式: ${String(sortModeValue)}(可选: ${DOWNLOADED_SORT_MODES.join('/')})`)
+        }
+        ordering.sortMode.value = sortModeValue as DownloadedSortMode
+      }
+      return await downloadedSnapshot()
     }
     case 'pickDownloadedComic': {
       // 从本地库存打开一本漫画到章节详情(等价于点击库存卡片)，comicId省略时取第一本
@@ -341,8 +369,59 @@ async function handleAction(action: string, args: unknown): Promise<JsonValue> {
       }
       return readerStore.snapshot()
     }
+    case 'pauseAllDownloads': {
+      // 一键暂停队列里全部可暂停的任务(Pending/Downloading)，返回成功数
+      const store = useStore()
+      const count = await pauseAllDownloadTasks(store.progresses)
+      return { paused: count, progresses: progressesSnapshot() }
+    }
+    case 'resumeAllDownloads': {
+      // 一键恢复队列里全部已暂停的任务，返回成功数
+      const store = useStore()
+      const count = await resumeAllDownloadTasks(store.progresses)
+      return { resumed: count, progresses: progressesSnapshot() }
+    }
     default:
       throw new Error(`未知的action: ${action}`)
+  }
+}
+
+/** 下载队列的当前快照(未完成任务优先，最多50条；自动化工具断言任务状态用) */
+function progressesSnapshot(): JsonValue {
+  const store = useStore()
+  const entries = Array.from(store.progresses.entries())
+  const uncompleted = entries.filter(([, progress]) => progress.state !== 'Completed')
+  const picked = (uncompleted.length > 0 ? uncompleted : entries).slice(0, 50)
+  return {
+    uncompletedCount: uncompleted.length,
+    pausedCount: Array.from(store.progresses.values()).filter((progress) => progress.state === 'Paused').length,
+    failedCount: Array.from(store.progresses.values()).filter((progress) => progress.state === 'Failed').length,
+    tasks: picked.map(([chapterId, progress]) => ({
+      chapterId,
+      state: progress.state,
+      comicName: progress.comic.name,
+      chapterTitle: progress.chapterInfo.chapterTitle,
+      downloadedImgCount: progress.downloadedImgCount,
+      totalImgCount: progress.totalImgCount,
+    })),
+  }
+}
+
+/** 本地库存搜索/排序的当前快照(getUiState与setDownloadedOrdering的返回都用它) */
+async function downloadedSnapshot(): Promise<JsonValue> {
+  const store = useStore()
+  // 库存清单是打开库存分页时才加载的；自动化工具可能没开过这个分页，为空就先拉一次
+  if (store.downloadedComics.length === 0) {
+    store.downloadedComics = await commands.getDownloadedComics()
+  }
+  const ordering = downloadedOrderingState()
+  const visible = visibleDownloadedComics(store.downloadedComics, ordering.search.value, ordering.sortMode.value)
+  return {
+    search: ordering.search.value,
+    sortMode: ordering.sortMode.value,
+    totalCount: store.downloadedComics.length,
+    visibleCount: visible.length,
+    visibleComics: visible.slice(0, 50).map((comic) => ({ id: comic.id, name: comic.name })),
   }
 }
 

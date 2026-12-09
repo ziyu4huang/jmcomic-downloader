@@ -197,6 +197,18 @@ export const useReaderStore = defineStore('reader', () => {
     return found
   })
 
+  /** 是否还有上一章/下一章(章节銜接按钮与章末提示的可用性) */
+  const hasPrevChapter = computed<boolean>(() => chapterIndex.value > 0)
+  const hasNextChapter = computed<boolean>(() => {
+    const chapters = session.value?.chapters ?? []
+    return chapterIndex.value < chapters.length - 1
+  })
+  /** 下一章标题(章末提示条显示用)，没有下一章为null */
+  const nextChapterTitle = computed<string | null>(() => {
+    const chapter = session.value?.chapters[chapterIndex.value + 1]
+    return chapter?.title ?? null
+  })
+
   /** 页面图片的协议URL(文件夹与CBZ会话)；PDF页面用渲染后的blob URL */
   function pageUrl(pageIdx: number): string | undefined {
     if (session.value === undefined) {
@@ -478,6 +490,10 @@ export const useReaderStore = defineStore('reader', () => {
       chapterIndex: chapters === undefined ? null : chapterIndex.value,
       chapterCount: chapters?.length ?? 0,
       chapterTitle: chapters !== undefined && chapters.length > 0 ? chapters[chapterIndex.value]?.title ?? null : null,
+      // 章节銜接: 有没有上一章/下一章与下一章标题(自动化测试的断言点)
+      hasPrevChapter: hasPrevChapter.value,
+      hasNextChapter: hasNextChapter.value,
+      nextChapterTitle: nextChapterTitle.value,
       // 已量到尺寸的页数：大于0说明页面图片真的载入成功了(自动化测试的断言点)
       measuredPageCount: dims.size,
       // 打开/渲染失败的提示(PDF解析失败等)，null=没有错误
@@ -501,6 +517,9 @@ export const useReaderStore = defineStore('reader', () => {
     spreadIndex,
     currentSpread,
     chapterIndex,
+    hasPrevChapter,
+    hasNextChapter,
+    nextChapterTitle,
     pageUrl,
     pageDim,
     setPageDim,

@@ -17,6 +17,7 @@ import {
   PhClock,
   PhWarningCircle,
 } from '@phosphor-icons/vue'
+import { pauseAllDownloadTasks, resumeAllDownloadTasks } from '../batchOps.ts'
 
 const { t } = useI18n()
 
@@ -57,6 +58,26 @@ async function retryFailed() {
     return
   }
   message.success(t('progresses.retryFailedDone', { count: result.data }))
+}
+
+// 可暂停(排队中/下载中)与已暂停的任务数，大于0才显示对应的全局按钮
+const pausableCount = computed(
+  () => Array.from(store.progresses.values()).filter((p) => p.state === 'Pending' || p.state === 'Downloading').length,
+)
+const pausedCount = computed(() => Array.from(store.progresses.values()).filter((p) => p.state === 'Paused').length)
+
+async function pauseAll() {
+  const count = await pauseAllDownloadTasks(store.progresses)
+  if (count > 0) {
+    message.info(t('progresses.pauseAllDone', { count }))
+  }
+}
+
+async function resumeAll() {
+  const count = await resumeAllDownloadTasks(store.progresses)
+  if (count > 0) {
+    message.info(t('progresses.resumeAllDone', { count }))
+  }
 }
 
 watchEffect(() => {
@@ -334,6 +355,13 @@ const UncompletedProgress = defineComponent({
         {{ t('progresses.retryFailed', { count: failedCount }) }}
       </n-button>
       <span v-if="failedCount === 0" class="ml-auto select-none">{{ t('progresses.hintDblclick') }}</span>
+      <!-- 全局暂停/恢复: 不用框选就能一键暂停或恢复整个队列 -->
+      <n-button v-if="pausedCount > 0" size="tiny" type="info" secondary @click="resumeAll">
+        {{ t('progresses.resumeAll', { count: pausedCount }) }}
+      </n-button>
+      <n-button v-if="pausableCount > 0" size="tiny" type="default" secondary @click="pauseAll">
+        {{ t('progresses.pauseAll', { count: pausableCount }) }}
+      </n-button>
     </div>
     <div class="h-full select-none">
       <UncompletedProgress

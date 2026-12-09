@@ -6,14 +6,41 @@ import DownloadedComicCard from './components/DownloadedComicCard.vue'
 import { open } from '@tauri-apps/plugin-dialog'
 import { PhFolderOpen } from '@phosphor-icons/vue'
 import { useStore } from '../../store.ts'
-import { DropdownOption, NButton, NDropdown, NIcon, NInput, NInputGroup, NInputGroupLabel, NPagination } from 'naive-ui'
+import {
+  DropdownOption,
+  NButton,
+  NDropdown,
+  NIcon,
+  NInput,
+  NInputGroup,
+  NInputGroupLabel,
+  NPagination,
+  NSelect,
+} from 'naive-ui'
+import type { SelectMixedOption } from 'naive-ui/es/select/src/interface'
 import { PartialSelectionOptions, SelectionArea, SelectionEvent } from '@viselect/vue'
 import { PhChecks, PhCheck, PhX } from '@phosphor-icons/vue'
 import UpdateDownloadedComicsButton from './components/UpdateDownloadedComicsButton.vue'
+import {
+  downloadedOrderingState,
+  visibleDownloadedComics,
+  DOWNLOADED_SORT_MODES,
+} from './downloadedOrdering.ts'
 
 const { t } = useI18n()
 
 const store = useStore()
+
+// 搜索与排序是共享单例(与自动化工具setDownloadedOrdering同一份状态)
+const { search: searchKeyword, sortMode } = downloadedOrderingState()
+const sortOptions = computed<SelectMixedOption[]>(() =>
+  DOWNLOADED_SORT_MODES.map((mode) => ({ label: t(`downloaded.sortMode.${mode}`), value: mode })),
+)
+
+// 搜索/排序后的可见清单，分页都基于它
+const visibleComics = computed<Comic[]>(() =>
+  visibleDownloadedComics(store.downloadedComics, searchKeyword.value, sortMode.value),
+)
 
 const selectionOptions: PartialSelectionOptions = {
   selectables: '.selectable',
@@ -28,24 +55,28 @@ const selectionAreaRef = useTemplateRef('selectionAreaRef')
 const PAGE_SIZE = 20
 // 当前页码
 const currentPage = ref<number>(1)
-// 总页数
+// 总页数(按搜索/排序后的可见清单算)
 const pageCount = computed<number>(() => {
-  if (store.downloadedComics.length === 0) {
+  if (visibleComics.value.length === 0) {
     return 1
   }
-  return Math.ceil(store.downloadedComics.length / PAGE_SIZE)
+  return Math.ceil(visibleComics.value.length / PAGE_SIZE)
 })
 // 当前页的漫画
 const currentPageComics = computed<Comic[]>(() => {
   const start = (currentPage.value - 1) * PAGE_SIZE
   const end = start + PAGE_SIZE
-  return store.downloadedComics.slice(start, end)
+  return visibleComics.value.slice(start, end)
 })
 // 确保当前页码不超过总页数
 watchEffect(() => {
   if (currentPage.value > pageCount.value) {
     currentPage.value = pageCount.value
   }
+})
+// 搜索词或排序变化后回到第一页，避免停在空页
+watch([searchKeyword, sortMode], () => {
+  currentPage.value = 1
 })
 
 // 本地库存的统计: 漫画总数、章节总数与已下载的章节数
@@ -265,12 +296,20 @@ function useDropdown() {
       <update-downloaded-comics-button />
     </div>
     <div class="flex gap-2 items-center px-2 select-none">
-      <div class="animate-pulse text-sm text-red flex flex-col">
-        <div>{{ t('downloaded.hintDrag') }}</div>
-        <div>{{ t('downloaded.hintButtons') }}</div>
-      </div>
-      <i18n-t class="text-sm text-gray" keypath="downloaded.stats" tag="span" scope="global">
-        <template #comics>{{ store.downloadedComics.length }}</template>
+      <n-input
+        v-model:value="searchKeyword"
+        size="small"
+        clearable
+        :placeholder="t('downloaded.searchPlaceholder')"
+        class="w-44" />
+      <n-select
+        v-model:value="sortMode"
+        size="small"
+        :options="sortOptions"
+        :aria-label="t('downloaded.sortMode.aria')"
+        class="w-32" />
+      <i18n-t class="text-sm text-gray select-none" keypath="downloaded.stats" tag="span" scope="global">
+        <template #comics>{{ visibleComics.length }}</template>
         <template #progress>
           <span :class="downloadedChapterCount < totalChapters ? 'text-red' : 'text-green'">
             {{ downloadedChapterCount }}/{{ totalChapters }}
@@ -279,6 +318,12 @@ function useDropdown() {
       </i18n-t>
       <n-button class="ml-auto" type="primary" size="small" @click="exportCbz">{{ t('downloaded.exportCbz') }}</n-button>
       <n-button type="primary" size="small" @click="exportPdf">{{ t('downloaded.exportPdf') }}</n-button>
+    </div>
+    <div class="flex gap-2 items-center px-2 select-none">
+      <div class="animate-pulse text-sm text-red flex flex-col">
+        <div>{{ t('downloaded.hintDrag') }}</div>
+        <div>{{ t('downloaded.hintButtons') }}</div>
+      </div>
     </div>
     <SelectionArea ref="selectionAreaRef" :options="selectionOptions" @move="updateSelectedIds" @start="unselectAll" />
     <div

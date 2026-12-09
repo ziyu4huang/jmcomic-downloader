@@ -95,6 +95,14 @@ const zhCN = {
 
   downloaded: {
     exportDir: '导出目录',
+    searchPlaceholder: '搜索标题/作者',
+    sortMode: {
+      aria: '排序方式',
+      default: '默认顺序',
+      titleAsc: '标题 A→Z',
+      titleDesc: '标题 Z→A',
+      recent: '最近加入',
+    },
     exportCbz: '导出cbz',
     exportPdf: '导出pdf',
     hintDrag: '左键拖动进行框选，右键打开菜单',
@@ -232,6 +240,10 @@ const zhCN = {
     slowSuffix: '（自动降速{level}档）',
     retryFailed: '重试{count}个失败任务',
     retryFailedDone: '已恢复{count}个失败任务，重新排队下载',
+    pauseAll: '全部暂停({count})',
+    pauseAllDone: '已暂停{count}个任务',
+    resumeAll: '全部恢复({count})',
+    resumeAllDone: '已恢复{count}个任务',
     hintDrag: '左键拖动进行框选，右键打开菜单',
     menu: {
       selectAll: '全选',
@@ -506,6 +518,9 @@ const zhCN = {
     zoomOut: '缩小（快捷键 -）',
     zoomReset: '重置缩放（快捷键 0；也可 Ctrl+滚轮）',
     chapter: '章节',
+    prevChapter: '上一章',
+    nextChapter: '下一章',
+    nextChapterHint: '下一章：{title}',
     sort: {
       label: '章节排序',
       old: '旧到新',

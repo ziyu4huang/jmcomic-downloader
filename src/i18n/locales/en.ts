@@ -97,6 +97,14 @@ const en: typeof zhCN = {
 
   downloaded: {
     exportDir: 'Export folder',
+    searchPlaceholder: 'Search title/author',
+    sortMode: {
+      aria: 'Sort',
+      default: 'Default',
+      titleAsc: 'Title A→Z',
+      titleDesc: 'Title Z→A',
+      recent: 'Recently added',
+    },
     exportCbz: 'Export CBZ',
     exportPdf: 'Export PDF',
     hintDrag: 'Drag with left button to box-select, right button for menu',
@@ -234,6 +242,10 @@ const en: typeof zhCN = {
     slowSuffix: ' (slow level {level})',
     retryFailed: 'Retry {count} failed tasks',
     retryFailedDone: 'Resumed {count} failed tasks',
+    pauseAll: 'Pause all ({count})',
+    pauseAllDone: 'Paused {count} tasks',
+    resumeAll: 'Resume all ({count})',
+    resumeAllDone: 'Resumed {count} tasks',
     hintDrag: 'Drag to box-select, right button for menu',
     menu: {
       selectAll: 'Select all',
@@ -509,6 +521,9 @@ const en: typeof zhCN = {
     zoomOut: 'Zoom out (shortcut -)',
     zoomReset: 'Reset zoom (shortcut 0; or Ctrl+wheel)',
     chapter: 'Chapter',
+    prevChapter: 'Previous chapter',
+    nextChapter: 'Next chapter',
+    nextChapterHint: 'Next: {title}',
     sort: {
       label: 'Chapter order',
       old: 'Oldest first',

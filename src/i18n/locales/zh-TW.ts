@@ -97,6 +97,14 @@ const zhTW: typeof zhCN = {
 
   downloaded: {
     exportDir: '匯出目錄',
+    searchPlaceholder: '搜尋標題/作者',
+    sortMode: {
+      aria: '排序方式',
+      default: '預設順序',
+      titleAsc: '標題 A→Z',
+      titleDesc: '標題 Z→A',
+      recent: '最近加入',
+    },
     exportCbz: '匯出cbz',
     exportPdf: '匯出pdf',
     hintDrag: '左鍵拖曳進行框選，右鍵開啟選單',
@@ -234,6 +242,10 @@ const zhTW: typeof zhCN = {
     slowSuffix: '（自動降速{level}檔）',
     retryFailed: '重試{count}個失敗任務',
     retryFailedDone: '已恢復{count}個失敗任務，重新排隊下載',
+    pauseAll: '全部暫停({count})',
+    pauseAllDone: '已暫停{count}個任務',
+    resumeAll: '全部恢復({count})',
+    resumeAllDone: '已恢復{count}個任務',
     hintDrag: '左鍵拖曳進行框選，右鍵開啟選單',
     menu: {
       selectAll: '全選',
@@ -508,6 +520,9 @@ const zhTW: typeof zhCN = {
     zoomOut: '縮小（快捷鍵 -）',
     zoomReset: '重置縮放（快捷鍵 0；也可 Ctrl+滾輪）',
     chapter: '章節',
+    prevChapter: '上一章',
+    nextChapter: '下一章',
+    nextChapterHint: '下一章：{title}',
     sort: {
       label: '章節排序',
       old: '舊到新',
