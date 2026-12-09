@@ -967,7 +967,7 @@ pub fn cleanup_chapter_temp_dirs(app: AppHandle, mut comic: Comic) -> CommandRes
 #[tauri::command(async)]
 #[specta::specta]
 #[instrument(level = "error", skip_all, fields(comic_id = comic_id))]
-pub fn delete_downloaded_comic(app: AppHandle, comic_id: i64) -> CommandResult<()> {
+pub async fn delete_downloaded_comic(app: AppHandle, comic_id: i64) -> CommandResult<()> {
     let (download_dir, export_dir) = {
         let config = app.get_config();
         let config = config.read();
@@ -982,10 +982,12 @@ pub fn delete_downloaded_comic(app: AppHandle, comic_id: i64) -> CommandResult<(
         let err = eyre!("本地库存中找不到ID为`{comic_id}`的漫画");
         return Err(CommandError::from("删除漫画失败", err));
     }
-    // 先移除该漫画的下载任务(没有任务的章节忽略)，避免删除过程中任务还在写文件
+    // 先删除该漫画的下载任务并等每个worker真正退出(没有任务的章节忽略)，
+    // 确保删目录时不再有文件写入——只发通知就删目录的话，worker手里最后几张图
+    // 还在落盘，目录被清空后又写入新文件，最后删顶层目录报`Directory not empty`
     let download_manager = app.get_download_manager();
     for chapter_id in &located.chapter_ids {
-        let _ = download_manager.delete_download_task(*chapter_id);
+        let _ = download_manager.delete_download_task_and_wait(*chapter_id).await;
     }
     let removed = match crate::comic_delete::remove_comic_artifacts(&download_dir, &export_dir, &located.comic_dirs) {
         Ok(removed) => removed,

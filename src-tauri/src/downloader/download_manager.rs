@@ -277,4 +277,30 @@ impl DownloadManager {
             .wrap_err(format!("通知章节ID为`{chapter_id}`的下载任务删除失败"))?;
         Ok(())
     }
+
+    /// 删除下载任务并等待worker真正退出(最多等10秒)。
+    /// `delete_download_task`只发删除通知就返回，worker手里可能还有最后几张图在落盘；
+    /// 删除整本漫画前必须等到worker退出，否则`remove_dir_all`清空目录后又被写入新文件，
+    /// 最后删顶层目录报`Directory not empty (os error 66)`
+    #[instrument(level = "error", skip_all, fields(chapter_id = chapter_id))]
+    pub async fn delete_download_task_and_wait(&self, chapter_id: i64) -> eyre::Result<()> {
+        let mut exit_receiver = {
+            let tasks = self.download_tasks.read();
+            let Some(task) = tasks.get(&chapter_id) else {
+                return Err(eyre!("未找到章节ID为`{chapter_id}`的下载任务"));
+            };
+            // 先订阅退出回执再发删除信号，保证不会错过worker的退出
+            let receiver = task.exit_sender.subscribe();
+            task.delete_sender
+                .send(())
+                .wrap_err(format!("通知章节ID为`{chapter_id}`的下载任务删除失败"))?;
+            receiver
+        };
+        self.download_tasks.write().remove(&chapter_id);
+        // worker退出时要么发回执、要么连同task一起drop掉sender，两种都表示已停止写文件
+        match tokio::time::timeout(Duration::from_secs(10), exit_receiver.changed()).await {
+            Ok(Ok(())) | Ok(Err(_)) => Ok(()),
+            Err(_) => Err(eyre!("等待章节ID为`{chapter_id}`的下载任务退出超时(10秒)")),
+        }
+    }
 }

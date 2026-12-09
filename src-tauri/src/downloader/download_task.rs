@@ -46,6 +46,9 @@ pub struct DownloadTask {
     pub chapter_info: Arc<ChapterInfo>,
     pub state_sender: watch::Sender<DownloadTaskState>,
     pub delete_sender: watch::Sender<()>,
+    /// worker退出前发送的回执: 删除整本漫画前要等到它，否则worker手里最后几张图
+    /// 还在落盘，删目录清空后被写入新文件，最后删顶层目录报`Directory not empty`
+    pub exit_sender: watch::Sender<()>,
     pub downloaded_img_count: Arc<AtomicU32>,
     pub total_img_count: Arc<AtomicU32>,
     /// 自动重试的已尝试次数(只有真正发过请求且失败的尝试才计数)
@@ -99,6 +102,7 @@ impl DownloadTask {
 
         let (state_sender, _) = watch::channel(DownloadTaskState::Pending);
         let (delete_sender, _) = watch::channel(());
+        let (exit_sender, _) = watch::channel(());
 
         let task = Arc::new(Self {
             app,
@@ -106,6 +110,7 @@ impl DownloadTask {
             chapter_info: Arc::new(chapter_info),
             state_sender,
             delete_sender,
+            exit_sender,
             downloaded_img_count: Arc::new(AtomicU32::new(0)),
             total_img_count: Arc::new(AtomicU32::new(0)),
             attempt: AtomicU32::new(0),
@@ -173,6 +178,8 @@ impl DownloadTask {
 
                 _ = delete_receiver.changed() => {
                     self.handle_delete_receiver_change(&mut permit, &mut source_permit).await;
+                    // 退出回执: 让删除整本漫画的流程能等到worker真正停止写文件
+                    let _ = self.exit_sender.send(());
                     return;
                 }
             }

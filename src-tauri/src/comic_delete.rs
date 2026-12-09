@@ -102,8 +102,41 @@ pub fn remove_comic_artifacts(
     Ok(removed)
 }
 
-/// 删除目录，目录不存在(已被外部删除)不算错误
+/// 删除目录，目录不存在(已被外部删除)不算错误。
+/// 清空目录与删掉顶层目录之间如果有新文件被写入(比如Finder正开着目录时生成的`.DS_Store`)，
+/// 短退避重试几次给写入方时间收尾；仍失败则把残余内容列进错误，方便定位是谁在写
 fn remove_dir_ignoring_missing(path: &Path) -> std::io::Result<()> {
+    let mut last_err = match remove_dir_all_ignoring_missing(path) {
+        Ok(()) => return Ok(()),
+        Err(err) => err,
+    };
+    for delay_ms in [100, 200, 400] {
+        std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+        match remove_dir_all_ignoring_missing(path) {
+            Ok(()) => return Ok(()),
+            Err(err) => last_err = err,
+        }
+    }
+    let leftovers: Vec<String> = std::fs::read_dir(path)
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .take(10)
+                .collect()
+        })
+        .unwrap_or_default();
+    if leftovers.is_empty() {
+        return Err(last_err);
+    }
+    Err(std::io::Error::new(
+        last_err.kind(),
+        format!("{last_err}（残余内容: {}）", leftovers.join("、")),
+    ))
+}
+
+/// 删除目录，目录不存在(已被外部删除)不算错误
+fn remove_dir_all_ignoring_missing(path: &Path) -> std::io::Result<()> {
     match std::fs::remove_dir_all(path) {
         Ok(()) => Ok(()),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -193,5 +226,34 @@ mod tests {
         assert_eq!(removed, 1);
 
         let _ = std::fs::remove_dir_all(download_dir.parent().unwrap());
+    }
+
+    /// Unix专属: 用chmod造一个删不掉的子目录，验证最终报错带残余内容(诊断信息)
+    #[cfg(unix)]
+    #[test]
+    fn 删不掉时重试后报错且带残余内容() {
+        let dir = temp_dir("stubborn");
+        let stubborn = dir.join("顽固子目录");
+        std::fs::create_dir_all(&stubborn).expect("创建子目录失败");
+        std::fs::write(stubborn.join("001.jpg"), vec![0u8; 8]).expect("写文件失败");
+        // 去掉子目录的写权限，remove_dir_all删不掉里面的文件，整次删除失败
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut perm = std::fs::metadata(&stubborn).expect("读权限失败").permissions();
+            perm.set_mode(0o555);
+            std::fs::set_permissions(&stubborn, perm).expect("改权限失败");
+        }
+
+        let err = remove_dir_ignoring_missing(&dir).expect_err("应该删除失败");
+        assert!(err.to_string().contains("顽固子目录"), "错误应带残余内容: {err}");
+
+        // 清理: 恢复权限再删
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut perm = std::fs::metadata(&stubborn).expect("读权限失败").permissions();
+            perm.set_mode(0o755);
+            std::fs::set_permissions(&stubborn, perm).expect("改权限失败");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

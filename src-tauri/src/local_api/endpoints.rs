@@ -174,7 +174,7 @@ pub async fn cleanup_temp_dirs(State(ctx): State<ApiContext>, Json(body): Json<C
 
 /// 删除本地库存的整本漫画(下载目录+导出目录+其下载任务)；找不到该ID时返回错误
 pub async fn delete_downloaded_comic(State(ctx): State<ApiContext>, Path(comic_id): Path<i64>) -> Response {
-    to_response(commands::delete_downloaded_comic(ctx.app.clone(), comic_id))
+    to_response(commands::delete_downloaded_comic(ctx.app.clone(), comic_id).await)
 }
 
 /// 全部来源的下载健康快照(熔断状态/冷却时刻/降速档/最近错误)
