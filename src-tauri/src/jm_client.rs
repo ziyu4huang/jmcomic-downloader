@@ -35,6 +35,14 @@ pub const IMAGE_DOMAIN: &str = "cdn-msp2.jmapiproxy2.cc";
 const APP_TOKEN_SECRET: &str = "18comicAPP";
 const APP_TOKEN_SECRET_2: &str = "18comicAPPContent";
 const APP_DATA_SECRET: &str = "185Hcomic3PAPP7R";
+/// JM官方域名服务的解密密钥(与jmcomic Python库一致)
+const API_DOMAIN_SERVER_SECRET: &str = "diosfjckwpqpdfjkvnqQjsik";
+/// JM官方域名服务(TOS桶)，发布最新的API线路清单；内置线路全灭时拉取
+const API_DOMAIN_SERVER_URLS: [&str; 3] = [
+    "https://rup4a04-c01.tos-ap-southeast-1.bytepluses.com/newsvr-2025.txt",
+    "https://rup4a04-c02.tos-cn-hongkong.bytepluses.com/newsvr-2025.txt",
+    "https://rup4a04-c03.tos-cn-beijing.bytepluses.com.cn/newsvr-2025.txt",
+];
 const APP_VERSION: &str = "2.0.13";
 
 #[derive(Debug, Clone, PartialEq)]
@@ -77,6 +85,8 @@ pub struct JmClient {
     line_override: Arc<RwLock<Option<String>>>,
     /// 已知失效的内置线路，轮换时跳过；线路恢复成功后移除
     dead_lines: Arc<RwLock<Vec<String>>>,
+    /// 从JM官方域名服务动态发现的线路(空=还没发现过)，轮换时追加进线路池
+    dynamic_lines: Arc<RwLock<Vec<String>>>,
 }
 
 /// JM接口的响应: 状态码与已读好的正文(jm_request里完成分类与guard统计)
@@ -101,6 +111,7 @@ impl JmClient {
             img_client,
             line_override: Arc::new(RwLock::new(None)),
             dead_lines: Arc::new(RwLock::new(Vec::new())),
+            dynamic_lines: Arc::new(RwLock::new(Vec::new())),
         }
     }
 
@@ -112,7 +123,8 @@ impl JmClient {
         self.app.get_config().read().get_api_domain()
     }
 
-    /// 线路下线时在内置线路间轮换到下一条没失效的线路(`Custom`模式永不换线)
+    /// 线路下线时轮换到下一条没失效的线路(`Custom`模式永不换线)。
+    /// 池子=内置线路+动态发现的线路(官方域名服务拉的)，内置全灭时才触发动态发现
     /// 返回换到的线路；全部失效时返回`None`(继续用当前线路)
     fn rotate_api_domain(&self) -> Option<String> {
         let builtin = [
@@ -122,17 +134,62 @@ impl JmClient {
             crate::config::API_DOMAIN_4,
             crate::config::API_DOMAIN_5,
         ];
+        let mut pool: Vec<String> = builtin.iter().map(|domain| domain.to_string()).collect();
+        pool.extend(self.dynamic_lines.read().iter().cloned());
         let current = self.effective_api_domain();
         let mut dead_lines = self.dead_lines.write();
         if !dead_lines.contains(&current) {
             dead_lines.push(current.clone());
         }
-        let start = builtin.iter().position(|domain| *domain == current)? + 1;
-        for offset in 0..builtin.len() {
-            let candidate = builtin[(start + offset) % builtin.len()];
-            if !dead_lines.contains(&candidate.to_string()) {
-                *self.line_override.write() = Some(candidate.to_string());
-                return Some(candidate.to_string());
+        let start = pool.iter().position(|domain| *domain == current)? + 1;
+        for offset in 0..pool.len() {
+            let candidate = &pool[(start + offset) % pool.len()];
+            if !dead_lines.contains(candidate) {
+                *self.line_override.write() = Some(candidate.clone());
+                return Some(candidate.clone());
+            }
+        }
+        None
+    }
+
+    /// 内置线路全灭时从JM官方域名服务拉最新线路清单并应用。
+    /// 成功返回换到的新线路；域名服务也拿不到时返回`None`
+    async fn discover_and_apply_dynamic_lines(&self) -> Option<String> {
+        let lines = self.fetch_dynamic_lines().await?;
+        {
+            let mut dynamic = self.dynamic_lines.write();
+            *dynamic = lines.clone();
+        }
+        // 换到动态线路里第一条还没标记失效的
+        let dead_lines = self.dead_lines.read();
+        let candidate = lines.into_iter().find(|line| !dead_lines.contains(line))?;
+        drop(dead_lines);
+        *self.line_override.write() = Some(candidate.clone());
+        Some(candidate)
+    }
+
+    /// 逐个尝试JM官方域名服务(TOS桶)，解析出最新的API线路清单
+    async fn fetch_dynamic_lines(&self) -> Option<Vec<String>> {
+        let api_client = self.api_client.read().clone();
+        for url in API_DOMAIN_SERVER_URLS {
+            let body = match api_client.get(url).send().await {
+                Ok(resp) if resp.status().is_success() => resp.text().await.unwrap_or_default(),
+                _ => {
+                    tracing::debug!(err_title = "JM域名服务请求失败", message = format!("`{url}`，尝试下一个"));
+                    continue;
+                }
+            };
+            match parse_domain_server_response(&body) {
+                Some(lines) => {
+                    tracing::info!(
+                        err_title = "JM域名服务发现新线路",
+                        message = format!("从`{url}`拉到{}条最新线路: {}", lines.len(), lines.join("、"))
+                    );
+                    return Some(lines);
+                }
+                None => {
+                    tracing::debug!(err_title = "JM域名服务响应解析失败", message = format!("`{url}`，尝试下一个"));
+                }
             }
         }
         None
@@ -252,9 +309,15 @@ impl JmClient {
                         request_token.fail(&site_error);
                     }
                 }
-                // 线路下线且开启自动换线: 在内置线路间轮换(运行期覆盖，重启回到用户配置)
+                // 线路下线且开启自动换线: 在内置线路间轮换(运行期覆盖，重启回到用户配置)；
+                // 内置全灭时从JM官方域名服务拉最新线路，域名更新不用等新版本
                 if self.app.get_config().read().auto_switch_api_domain {
-                    if let Some(new_domain) = self.rotate_api_domain() {
+                    let new_domain = match self.rotate_api_domain() {
+                        Some(domain) => Some(domain),
+                        // builtin全部失效: 动态发现补池
+                        None => self.discover_and_apply_dynamic_lines().await,
+                    };
+                    if let Some(new_domain) = new_domain {
                         tracing::warn!(
                             err_title = "JM线路已自动切换",
                             message = format!("线路`{api_domain}`返回异常内容，已切到`{new_domain}`；切换线路后可能需要重新登录")
@@ -798,10 +861,14 @@ fn with_proxy(app: &AppHandle, builder: reqwest::ClientBuilder, owner: &str) -> 
 }
 
 fn decrypt_data(ts: u64, data: &str) -> eyre::Result<String> {
+    decrypt_data_with_secret(&format!("{ts}"), data, APP_DATA_SECRET)
+}
+
+fn decrypt_data_with_secret(ts: &str, data: &str, secret: &str) -> eyre::Result<String> {
     // 使用Base64解码传入的数据，得到AES-256-ECB加密的数据
     let aes256_ecb_encrypted_data = general_purpose::STANDARD.decode(data)?;
     // 生成密钥
-    let key = utils::md5_hex(&format!("{ts}{APP_DATA_SECRET}"));
+    let key = utils::md5_hex(&format!("{ts}{secret}"));
     // 使用AES-256-ECB进行解密
     let cipher = Aes256::new(GenericArray::from_slice(key.as_bytes()));
     let decrypted_data_with_padding: Vec<u8> = aes256_ecb_encrypted_data
@@ -819,4 +886,39 @@ fn decrypt_data(ts: u64, data: &str) -> eyre::Result<String> {
     // 将解密后的数据转换为UTF-8字符串
     let decrypted_data = String::from_utf8(decrypted_data_without_padding)?;
     Ok(decrypted_data)
+}
+
+/// 解析JM官方域名服务的响应文本: 剥掉开头BOM → base64 → AES解密 → 取`Server`线路清单
+/// (与jmcomic Python库的req_api_domain_server逻辑一致)
+fn parse_domain_server_response(text: &str) -> Option<Vec<String>> {
+    // 响应开头带UTF-8 BOM等非ASCII字节，从第一个ASCII字节开始才是base64
+    let ascii_start = text.find(|c: char| c.is_ascii())?;
+    let json_text = decrypt_data_with_secret("", &text[ascii_start..], API_DOMAIN_SERVER_SECRET).ok()?;
+    let value: serde_json::Value = serde_json::from_str(json_text.trim()).ok()?;
+    let lines = value.get("Server")?;
+    let lines: Vec<String> = serde_json::from_value(lines.clone()).ok()?;
+    if lines.is_empty() {
+        None
+    } else {
+        Some(lines)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 域名服务响应解析: 带BOM的加密清单解出`Server`线路(密文用同款密钥预制)
+    #[test]
+    fn 解析域名服务响应() {
+        let body = "\u{feff}NSAThS5dKFDE01ywmpjbuR1bIo8W+50vrg69OB8ebL4SVjyaTcI6R2hYcbeAObw8";
+        let lines = parse_domain_server_response(body).expect("解析失败");
+        assert_eq!(lines, vec!["www.test-a.net", "www.test-b.club"]);
+    }
+
+    /// 没有Server字段或空清单时返回None
+    #[test]
+    fn 域名服务响应缺Server时返回空() {
+        assert_eq!(parse_domain_server_response("not-base64!!"), None);
+    }
 }
