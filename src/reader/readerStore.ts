@@ -12,6 +12,8 @@ import { disposePdf, loadPdfInfo, renderPdfPage } from './pdf.ts'
 
 export type ReaderDirection = 'rtl' | 'ltr'
 export type ReaderSpreadMode = 'auto' | 'single' | 'double'
+/** 阅读模式: paged=翻页，continuous=条漫垂直连续滚动 */
+export type ReaderViewMode = 'paged' | 'continuous'
 
 export interface ReaderSettings {
   /** 日漫=rtl(往左翻)，欧美=ltr(往右翻) */
@@ -24,6 +26,8 @@ export interface ReaderSettings {
   newestFirst: boolean
   /** 几秒没有操作就自动隐藏工具栏(动一下鼠标就回来)，关闭按钮始终可见 */
   autoHide: boolean
+  /** paged=翻页(默认)，continuous=条漫垂直连续滚动 */
+  mode: ReaderViewMode
 }
 
 const SETTINGS_KEY = 'reader.settings.v1'
@@ -35,6 +39,7 @@ function loadSettings(): ReaderSettings {
     animation: true,
     newestFirst: false,
     autoHide: true,
+    mode: 'paged',
   }
   try {
     const raw = localStorage.getItem(SETTINGS_KEY)
@@ -48,6 +53,7 @@ function loadSettings(): ReaderSettings {
       animation: parsed.animation !== false,
       newestFirst: parsed.newestFirst === true,
       autoHide: parsed.autoHide !== false,
+      mode: parsed.mode === 'continuous' ? 'continuous' : 'paged',
     }
   } catch {
     return fallback
@@ -285,6 +291,16 @@ export const useReaderStore = defineStore('reader', () => {
       resumedPageIndex.value = savedPage
     }
     void ensurePage(pageIndex.value)
+    preloadAround(pageIndex.value)
+  }
+
+  /** 前瞻预载窗口: 当前页之后的页提前预热缓存，翻页不用等网络(Mihon/Kavita的标准做法) */
+  const PRELOAD_AHEAD = 4
+
+  function preloadAround(pageIdx: number): void {
+    for (let offset = 1; offset <= PRELOAD_AHEAD; offset++) {
+      void ensurePage(pageIdx + offset)
+    }
   }
 
   /** 打开一本已下载的漫画(所有已下载章节连续阅读)，返回失败时的提示文案 */
@@ -338,6 +354,8 @@ export const useReaderStore = defineStore('reader', () => {
     }
     pageIndex.value = clamped
     void ensurePage(clamped)
+    // 预载是fire-and-forget且去重(pendingImages)，快速连续翻页不会取消也不会重复加载
+    preloadAround(clamped)
   }
 
   /** 跳到某个跨页(显示该跨页的第一页) */
@@ -448,6 +466,8 @@ export const useReaderStore = defineStore('reader', () => {
       spreadIndex: spreadIndex.value,
       spreadCount: spreads.value.length,
       direction: settings.direction,
+      /** 阅读模式: paged=翻页，continuous=条漫垂直连续滚动 */
+      mode: settings.mode,
       animation: settings.animation,
       newestFirst: settings.newestFirst,
       autoHide: settings.autoHide,

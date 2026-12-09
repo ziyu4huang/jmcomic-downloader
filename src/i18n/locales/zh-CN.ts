@@ -490,6 +490,11 @@ const zhCN = {
       single: '单页',
       double: '双页',
     },
+    mode: {
+      label: '阅读模式',
+      paged: '翻页',
+      continuous: '条漫连续',
+    },
     direction: {
       label: '翻页方向',
       rtl: '日漫·左翻',

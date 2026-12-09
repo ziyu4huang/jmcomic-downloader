@@ -10,7 +10,7 @@ import type { CurrentTabName, ProgressesPaneTabName } from '../types.ts'
 import type { ChapterInfo } from '../bindings.ts'
 import { useStore } from '../store.ts'
 import { JM_NATIVE_SOURCE_ID, useSourceStore } from '../source/sourceStore.ts'
-import { useReaderStore, type ReaderDirection, type ReaderSpreadMode } from '../reader/readerStore.ts'
+import { useReaderStore, type ReaderDirection, type ReaderSpreadMode, type ReaderViewMode } from '../reader/readerStore.ts'
 import { openDialogs, setDialogShowing } from './dialogRegistry.ts'
 import {
   CHAPTER_SORT_MODES,
@@ -303,6 +303,13 @@ async function handleAction(action: string, args: unknown): Promise<JsonValue> {
           throw new Error(`未知的页面模式: ${String(spreadValue)}(可选: auto/single/double)`)
         }
         readerStore.settings.spread = spreadValue as ReaderSpreadMode
+      }
+      const modeValue = parsed['mode']
+      if (modeValue !== undefined) {
+        if (modeValue !== 'paged' && modeValue !== 'continuous') {
+          throw new Error(`未知的阅读模式: ${String(modeValue)}(可选: paged/continuous)`)
+        }
+        readerStore.settings.mode = modeValue as ReaderViewMode
       }
       const animationValue = parsed['animation']
       if (animationValue !== undefined) {

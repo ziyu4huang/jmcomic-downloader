@@ -493,6 +493,11 @@ const en: typeof zhCN = {
       single: 'Single',
       double: 'Double',
     },
+    mode: {
+      label: 'Reading mode',
+      paged: 'Paged',
+      continuous: 'Webtoon',
+    },
     direction: {
       label: 'Reading direction',
       rtl: 'Manga (right-to-left)',

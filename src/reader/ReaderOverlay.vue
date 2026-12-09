@@ -14,9 +14,10 @@ import {
   PhX,
 } from '@phosphor-icons/vue'
 import { open as openFileDialog } from '@tauri-apps/plugin-dialog'
-import { useReaderStore, ZOOM_STEP, type ReaderDirection, type ReaderSpreadMode } from './readerStore.ts'
+import { useReaderStore, ZOOM_STEP, type ReaderDirection, type ReaderSpreadMode, type ReaderViewMode } from './readerStore.ts'
 import { spreadDisplay, type Spread } from './spread.ts'
 import PageImg from './PageImg.vue'
+import ContinuousView from './ContinuousView.vue'
 import { registerAgentDialog } from '../agent/dialogRegistry.ts'
 
 const { t } = useI18n()
@@ -481,6 +482,10 @@ function onAreaPointerUp(event: PointerEvent): void {
 let lastWheelTime = 0
 
 function onWheel(event: WheelEvent): void {
+  // 条漫连续模式: 滚轮交给滚动列表自己滚，不触发翻页
+  if (store.settings.mode === 'continuous') {
+    return
+  }
   // ctrl/cmd+滚轮(mac触控板双指捏合也是ctrl+wheel)=缩放
   if (event.ctrlKey || event.metaKey) {
     event.preventDefault()
@@ -677,6 +682,7 @@ onBeforeUnmount(() => {
           <n-spin size="medium" />
           <span>{{ t('reader.loading') }}</span>
         </div>
+        <ContinuousView v-else-if="store.settings.mode === 'continuous'" />
         <div
           v-else-if="fitModel !== null"
           class="book"
@@ -819,6 +825,14 @@ onBeforeUnmount(() => {
             <n-icon><PhMagnifyingGlassPlus /></n-icon>
           </n-button>
         </span>
+        <n-radio-group
+          size="small"
+          :value="store.settings.mode"
+          :aria-label="t('reader.mode.label')"
+          @update:value="(value: ReaderViewMode) => (store.settings.mode = value)">
+          <n-radio-button value="paged">{{ t('reader.mode.paged') }}</n-radio-button>
+          <n-radio-button value="continuous">{{ t('reader.mode.continuous') }}</n-radio-button>
+        </n-radio-group>
         <n-radio-group
           size="small"
           :value="store.settings.direction"

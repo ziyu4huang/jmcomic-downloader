@@ -492,6 +492,11 @@ const zhTW: typeof zhCN = {
       single: '單頁',
       double: '雙頁',
     },
+    mode: {
+      label: '閱讀模式',
+      paged: '翻頁',
+      continuous: '條漫連續',
+    },
     direction: {
       label: '翻頁方向',
       rtl: '日漫·左翻',
