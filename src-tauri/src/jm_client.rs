@@ -459,9 +459,10 @@ impl JmClient {
             return Err(eyre!("使用账号密码登录失败，预料之外的code: {jm_resp:?}"));
         }
         // 检查JmResp的data字段
-        let data = jm_resp.data.as_str().ok_or_eyre(format!(
-            "使用账号密码登录失败，data字段不是字符串: {jm_resp:?}"
-        ))?;
+        let data = expect_encrypted_data(
+            &jm_resp,
+            "使用账号密码登录失败，服务端返回了空数据(账号或密码可能有误，或请求被JM拒绝)",
+        )?;
         // 解密data字段
         let data = decrypt_data(ts, data)?;
         // 尝试将解密后的data字段解析为GetUserProfileRespData
@@ -497,10 +498,10 @@ impl JmClient {
             return Err(eyre!("获取用户信息失败，预料之外的code: {jm_resp:?}"));
         }
         // 检查JmResp的data字段
-        let data = jm_resp
-            .data
-            .as_str()
-            .ok_or_eyre(format!("获取用户信息失败，data字段不是字符串: {jm_resp:?}"))?;
+        let data = expect_encrypted_data(
+            &jm_resp,
+            "获取用户信息失败: 用户数据为空(Cookie可能已失效，请重新登录)",
+        )?;
         // 解密data字段
         let data = decrypt_data(ts, data)?;
         // 尝试将解密后的data字段解析为GetUserProfileRespData
@@ -547,10 +548,7 @@ impl JmClient {
             return Err(eyre!("搜索失败，预料之外的code: {jm_resp:?}"));
         }
         // 检查JmResp的data字段
-        let data = jm_resp
-            .data
-            .as_str()
-            .ok_or_eyre(format!("搜索失败，data字段不是字符串: {jm_resp:?}"))?;
+        let data = expect_encrypted_data(&jm_resp, "搜索失败: 无搜索结果，或请求被JM静默拒绝")?;
         // 解密data字段
         let data = decrypt_data(ts, data)?;
         // 尝试将解密后的数据解析为 RedirectRespData
@@ -586,10 +584,10 @@ impl JmClient {
             return Err(eyre!("获取漫画失败，预料之外的code: {jm_resp:?}"));
         }
         // 检查JmResp的data字段
-        let data = jm_resp
-            .data
-            .as_str()
-            .ok_or_eyre(format!("获取漫画失败，data字段不是字符串: {jm_resp:?}"))?;
+        let data = expect_encrypted_data(
+            &jm_resp,
+            &format!("获取漫画失败: 漫画(ID:`{aid}`)不存在或已被删除(空数据响应)"),
+        )?;
         // 解密data字段
         let data = decrypt_data(ts, data)?;
         // 尝试将解密后的data字段解析为GetComicRespData
@@ -618,10 +616,10 @@ impl JmClient {
             return Err(eyre!("获取章节失败，预料之外的code: {jm_resp:?}"));
         }
         // 检查JmResp的data字段
-        let data = jm_resp
-            .data
-            .as_str()
-            .ok_or_eyre(format!("获取章节失败，data字段不是字符串: {jm_resp:?}"))?;
+        let data = expect_encrypted_data(
+            &jm_resp,
+            &format!("获取章节失败: 章节(ID:`{id}`)不存在或已被删除(空数据响应)"),
+        )?;
         // 解密data字段
         let data = decrypt_data(ts, data)?;
         // 尝试将解密后的data字段解析为GetChapterRespData
@@ -695,10 +693,7 @@ impl JmClient {
             return Err(eyre!("获取收藏夹失败，预料之外的code: {jm_resp:?}"));
         }
         // 检查JmResp的data字段
-        let data = jm_resp
-            .data
-            .as_str()
-            .ok_or_eyre(format!("获取收藏夹失败，data字段不是字符串: {jm_resp:?}"))?;
+        let data = expect_encrypted_data(&jm_resp, "获取收藏夹失败: 收藏夹数据为空")?;
         // 解密data字段
         let data = decrypt_data(ts, data)?;
         // 尝试将解密后的data字段解析为GetFavoriteRespData
@@ -727,9 +722,10 @@ impl JmClient {
             return Err(eyre!("获取每周必看信息失败，预料之外的code: {jm_resp:?}"));
         }
         // 检查JmResp的data字段
-        let data = jm_resp.data.as_str().ok_or_eyre(format!(
-            "获取每周必看信息失败，data字段不是字符串: {jm_resp:?}"
-        ))?;
+        let data = expect_encrypted_data(
+            &jm_resp,
+            "获取每周必看信息失败: 每周必看数据为空",
+        )?;
         // 解密data字段
         let data = decrypt_data(ts, data)?;
         // 尝试将解密后的data字段解析为GetWeeklyInfoRespData
@@ -770,9 +766,10 @@ impl JmClient {
             return Err(eyre!("获取每周必看信息失败，预料之外的code: {jm_resp:?}"));
         }
         // 检查JmResp的data字段
-        let data = jm_resp.data.as_str().ok_or_eyre(format!(
-            "获取每周必看信息失败，data字段不是字符串: {jm_resp:?}"
-        ))?;
+        let data = expect_encrypted_data(
+            &jm_resp,
+            "获取每周必看信息失败: 每周必看数据为空",
+        )?;
         // 解密data字段
         let data = decrypt_data(ts, data)?;
         // 尝试将解密后的data字段解析为GetWeeklyRespData
@@ -807,9 +804,10 @@ impl JmClient {
             return Err(eyre!("收藏/取消收藏 失败，预料之外的code: {jm_resp:?}"));
         }
         // 检查JmResp的data字段
-        let data = jm_resp.data.as_str().ok_or_eyre(format!(
-            "收藏/取消收藏 失败，data字段不是字符串: {jm_resp:?}"
-        ))?;
+        let data = expect_encrypted_data(
+            &jm_resp,
+            "收藏/取消收藏 失败: 服务端返回空数据(操作未生效)",
+        )?;
         // 解密data字段
         let data = decrypt_data(ts, data)?;
         // 尝试将解密后的data字段解析为ToggleFavoriteRespData
@@ -983,6 +981,23 @@ fn looks_silently_rejected(body: &str) -> bool {
     }
 }
 
+/// 业务接口返回`code:200`但`data`不是加密字符串时的统一检查。
+/// `data`为空数组是JM对"请求对象不存在"的统一长相——不存在的ID本来就这么回，
+/// 版本灰名单静默拒绝旧客户端也是它(2026-12-09晚实测)；版本跟随重试已在`jm_request`
+/// 里做过一轮，走到这里说明重试也没救回来。`what`是调用处的语义短语(带ID)，
+/// 如"漫画(ID:`999999999`)不存在或已被删除(空数据响应)"
+fn expect_encrypted_data<'a>(jm_resp: &'a JmResp, what: &str) -> eyre::Result<&'a str> {
+    if let Some(data) = jm_resp.data.as_str() {
+        return Ok(data);
+    }
+    if jm_resp.data.is_array() {
+        return Err(eyre!(
+            "{what}。若大量出现此错误，可能是JM按版本号静默拒绝旧客户端(重启应用可自动跟随最新版本号重试)"
+        ));
+    }
+    Err(eyre!("接口返回了意料之外的数据形状: {jm_resp:?}"))
+}
+
 /// 解析`/setting`的响应: data是AES加密字符串(密钥与业务数据相同)，解密后取`jm3_version`(最新app版本号)
 fn parse_setting_jm3_version(ts: u64, body: &str) -> Option<String> {
     let value: serde_json::Value = serde_json::from_str(body.trim()).ok()?;
@@ -1013,6 +1028,39 @@ mod tests {
     #[test]
     fn 域名服务响应缺Server时返回空() {
         assert_eq!(parse_domain_server_response("not-base64!!"), None);
+    }
+
+    /// data为空数组(不存在的ID/灰名单静默拒绝)时翻译成语义化错误
+    #[test]
+    fn 空数组data翻译为不存在() {
+        let resp: JmResp =
+            serde_json::from_str(r#"{"code":200,"data":[],"error_msg":""}"#).expect("解析失败");
+        let err = expect_encrypted_data(
+            &resp,
+            "获取漫画失败: 漫画(ID:`999999999`)不存在或已被删除(空数据响应)",
+        )
+        .expect_err("空数组应报错");
+        assert!(err.to_string().contains("不存在或已被删除"));
+        assert!(err.to_string().contains("999999999"));
+        assert!(err.to_string().contains("静默拒绝"));
+    }
+
+    /// data是加密字符串时原样通过
+    #[test]
+    fn 字符串data原样通过() {
+        let resp: JmResp =
+            serde_json::from_str(r#"{"code":200,"data":"abcd","error_msg":""}"#).expect("解析失败");
+        assert_eq!(expect_encrypted_data(&resp, "获取漫画失败").unwrap(), "abcd");
+    }
+
+    /// data是其他形状时保留原始报错(不带不存在的误导)
+    #[test]
+    fn 其他形状data保留原报错() {
+        let resp: JmResp =
+            serde_json::from_str(r#"{"code":200,"data":{"a":1},"error_msg":""}"#).expect("解析失败");
+        let err = expect_encrypted_data(&resp, "获取漫画失败").expect_err("对象应报错");
+        assert!(err.to_string().contains("意料之外的数据形状"));
+        assert!(!err.to_string().contains("不存在或已被删除"));
     }
 
     /// 版本灰名单的静默拒绝长相: code:200且data是空数组
