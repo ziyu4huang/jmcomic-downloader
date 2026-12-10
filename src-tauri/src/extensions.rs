@@ -75,6 +75,7 @@ pub trait AppHandleExt {
     fn get_source_guard(&self) -> State<'_, std::sync::Arc<crate::guard::SourceGuard>>;
     fn get_export_lock(&self) -> State<'_, ComicExportLock>;
     fn get_pending_ui(&self) -> State<'_, std::sync::Arc<PendingUiRequests>>;
+    fn get_resolve_broker(&self) -> State<'_, std::sync::Arc<crate::downloader::resolve::ResolveBroker>>;
 }
 
 impl AppHandleExt for tauri::AppHandle {
@@ -95,5 +96,8 @@ impl AppHandleExt for tauri::AppHandle {
     }
     fn get_pending_ui(&self) -> State<'_, std::sync::Arc<PendingUiRequests>> {
         self.state::<std::sync::Arc<PendingUiRequests>>()
+    }
+    fn get_resolve_broker(&self) -> State<'_, std::sync::Arc<crate::downloader::resolve::ResolveBroker>> {
+        self.state::<std::sync::Arc<crate::downloader::resolve::ResolveBroker>>()
     }
 }

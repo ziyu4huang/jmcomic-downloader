@@ -1,6 +1,6 @@
 use events::{
     AgentUiRequest, DownloadAllFavoritesEvent, DownloadEvent, ExportCbzEvent, ExportPdfEvent,
-    LogEvent, UpdateDownloadedComicsEvent,
+    LogEvent, ResolveChapterRequest, UpdateDownloadedComicsEvent,
 };
 use eyre::WrapErr;
 use parking_lot::RwLock;
@@ -65,6 +65,8 @@ pub fn run() {
             delete_download_task,
             delete_downloaded_comic,
             retry_failed_download_tasks,
+            get_download_tasks,
+            resume_restored_download_tasks,
             get_download_health,
             download_comic,
             download_all_favorites,
@@ -100,6 +102,7 @@ pub fn run() {
             source_log,
             sync_source_comic,
             create_source_download_task,
+            resolve_chapter_response,
             source_cover_data_url,
             get_cover_data_url,
             list_source_favorites,
@@ -117,6 +120,7 @@ pub fn run() {
             ExportPdfEvent,
             LogEvent,
             AgentUiRequest,
+            ResolveChapterRequest,
         ]);
 
     #[cfg(debug_assertions)]
@@ -179,12 +183,19 @@ pub fn run() {
             // 阅读器会话表(資料夾/CBZ/PDF)，`reader://`协议与reader commands共用
             app.manage(std::sync::Arc::new(reader::ReaderSessions::new()));
 
+            // 章节重解析的请求-回应登记表(后端发事件请前端extractor重新解析，命令回收结果)
+            app.manage(std::sync::Arc::new(downloader::resolve::ResolveBroker::new()));
+
             // 本地API：等待前端agentBridge回应的UI请求表 + 运行中服务器的句柄
             app.manage(std::sync::Arc::new(local_api::PendingUiRequests::new()));
             app.manage(RwLock::new(None::<local_api::LocalApiHandle>));
 
             logger::init(app.handle())?;
             local_api::startup(app.handle())?;
+
+            // 恢复上次未完成的下载队列(放在logger就绪后，日志才进得了ring buffer)。
+            // 恢复的任务先暂停，等前端就绪后调`resume_restored_download_tasks`自动继续
+            app.state::<DownloadManager>().restore_persisted_queue();
 
             Ok(())
         })

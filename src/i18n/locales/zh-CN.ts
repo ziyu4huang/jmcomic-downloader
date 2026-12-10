@@ -220,6 +220,7 @@ const zhCN = {
     completed: '下载完成',
     failed: '下载失败',
     sleeping: '将在{seconds}秒后继续下载',
+          resolving: '正在重新解析图片链接 {attempt}/{max}',
   },
 
   progresses: {
@@ -244,6 +245,7 @@ const zhCN = {
     pauseAllDone: '已暂停{count}个任务',
     resumeAll: '全部恢复({count})',
     resumeAllDone: '已恢复{count}个任务',
+    restored: '已恢复{count}个上次未完成的下载任务，正在继续下载',
     hintDrag: '左键拖动进行框选，右键打开菜单',
     menu: {
       selectAll: '全选',
@@ -328,6 +330,7 @@ const zhCN = {
       sourceImgInterval: '同源图片间隔',
       imgMaxRetries: '图片自动重试次数',
       chapterMaxRetries: '章节自动重试次数',
+            chapterMaxResolves: '链接失效自动重解析次数(0为关闭)',
       enableSourceGuard: '启用下载保护(节拍+熔断+自动降速)',
       autoSwitchApiDomain: 'JM线路失效时自动换线',
       imgConcurrencyRestart: '对图片并发数的修改需要重启才能生效',

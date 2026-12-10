@@ -20,6 +20,7 @@ import SourcePane from './panes/SourcePane/SourcePane.vue'
 import { runSelfTest } from './source/extractorHost.ts'
 import { useSourceStore } from './source/sourceStore.ts'
 import { setupAgentBridge } from './agent/agentBridge.ts'
+import { setupResolveBridge } from './source/resolveBridge.ts'
 
 const { t } = useI18n()
 
@@ -32,6 +33,10 @@ const message = useMessage()
 const loginDialogShowing = ref<boolean>(false)
 const aboutDialogShowing = ref<boolean>(false)
 const logViewerShowing = ref<boolean>(false)
+
+// 监听后端的重解析请求(漫画源任务图片链接失效时自动救回)。
+// 必须在恢复下载队列之前注册好监听，否则后端发出的第一个请求会干等90秒超时
+const resolveBridgeReady = setupResolveBridge()
 
 /**
  * 分页标签用真正的button渲染
@@ -72,15 +77,25 @@ onMounted(async () => {
   void sourceStore.loadSources()
   // 获取配置
   store.config = await commands.getConfig()
-  // 如果username和password不为空，尝试登录
-  if (store.config.username !== '' && store.config.password !== '') {
-    const result = await commands.login(store.config.username, store.config.password)
-    if (result.status === 'error') {
-      console.error(result.error)
-      return
+  try {
+    // 重解析监听就绪后再恢复队列，衔接顺序不能反
+    await resolveBridgeReady
+    // 如果username和password不为空，尝试登录
+    if (store.config.username !== '' && store.config.password !== '') {
+      const result = await commands.login(store.config.username, store.config.password)
+      if (result.status === 'error') {
+        console.error(result.error)
+        return
+      }
+      store.userProfile = result.data
+      message.success(t('app.autoLoginSuccess'))
     }
-    store.userProfile = result.data
-    message.success(t('app.autoLoginSuccess'))
+  } finally {
+    // 前端就绪：让"上次崩溃时正在下载"的任务继续。登录失败也会继续(漫画源任务不依赖JM登录)
+    const resumeResult = await commands.resumeRestoredDownloadTasks()
+    if (resumeResult.status === 'ok' && resumeResult.data > 0) {
+      message.success(t('progresses.restored', { count: resumeResult.data }))
+    }
   }
   // 确认自定义漫画源的extractor worker能用，结果写入日志
   void runSelfTest()

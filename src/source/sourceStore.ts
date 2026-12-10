@@ -6,7 +6,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import type { Ref } from 'vue'
 import { commands } from '../bindings.ts'
-import type { ChapterInfo, Comic, JsonValue, SourceFavoriteItem, SourceImage } from '../bindings.ts'
+import type { ChapterInfo, Comic, JsonValue, ResolveChapterRequest, SourceFavoriteItem, SourceImage } from '../bindings.ts'
 import { extractorHost } from './extractorHost.ts'
 import { runResolveQueue } from './resolveQueue.ts'
 import { builtinTemplates } from './templates/index.ts'
@@ -716,6 +716,39 @@ export const useSourceStore = defineStore('sourceStore', () => {
     })
   }
 
+  /** 后端请求的重解析：漫画源任务图片链接失效后，用extractor重新解析该章节并回传给后端。
+   * 成功回传新链接(pages非空)，失败回传错误文案；任何路径都必须回传，否则后端会干等90秒超时 */
+  async function resolveChapter(request: ResolveChapterRequest) {
+    const { requestId, sourceId, comicId, sourceChapterId, comicTitle, chapterTitle } = request
+    try {
+      // 启动初期源列表可能还没加载完，先补一次，避免误报"源不存在"白白烧掉后端的重解析预算
+      let source = enabledSources.value.find((source) => source.id === sourceId)
+      if (source === undefined) {
+        await loadSources()
+        source = enabledSources.value.find((source) => source.id === sourceId)
+      }
+      if (source === undefined) {
+        throw new Error(`漫画源${sourceId}不存在或已停用`)
+      }
+
+      const outcome = await run(source, (input) => extractorHost.pages(input, comicId, sourceChapterId))
+      if (!outcome.ok) {
+        throw new Error(shortError(outcome.error))
+      }
+      logSource(sourceId, 'info', `重解析《${comicTitle}》 ${chapterTitle} 成功: ${outcome.data.pages.length}张图`)
+      // 重解析不回传封面(封面在磁盘上已存在时后端本来就会跳过)，按空传
+      await commands.resolveChapterResponse(
+        requestId,
+        { pages: outcome.data.pages, imgHeaders: outcome.data.headers, cover: null },
+        null,
+      )
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error)
+      logSource(sourceId, 'error', `重解析《${comicTitle}》 ${chapterTitle} 失败: ${reason}`)
+      await commands.resolveChapterResponse(requestId, null, reason)
+    }
+  }
+
   async function downloadChapter(
     comic: Comic,
     origin: ComicOrigin,
@@ -837,6 +870,7 @@ export const useSourceStore = defineStore('sourceStore', () => {
     restoreBuiltin,
     downloadChapters,
     recreateTask,
+    resolveChapter,
     pageCountOf,
     coverDataUrl,
   }

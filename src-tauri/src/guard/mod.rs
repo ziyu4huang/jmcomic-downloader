@@ -167,8 +167,10 @@ impl SourceGuard {
                     self.get_pacer(key, lane)
                         .reserve(health.slow_multiplier())
                         .await;
-                    // 排节拍期间熔断可能刚打开，再查一次
-                    match health.check_gate(std::time::Instant::now()) {
+                    // 排节拍期间熔断可能刚打开，再查一次(只查Open——探测位已由自己占着，
+                    // 这里若判WaitProbe会等自己、无限死锁，2026-12-10重解析冒烟实测踩中)
+                    let now2 = std::time::Instant::now();
+                    match health.peek_gate(now2) {
                         GateCheck::Allowed => {}
                         GateCheck::OpenUntil(until) => {
                             return Err(GateError::CoolingDown { retry_at: until });
@@ -193,14 +195,15 @@ impl SourceGuard {
         }
     }
 
-    /// 等到站点恢复(熔断关闭/半开可探测)或超时，返回是否已恢复
+    /// 等到站点恢复(熔断关闭/半开可探测)或超时，返回是否已恢复。
+    /// 用`peek_gate`只观察不占探测名额(占位的是之后真正发请求的那个acquire)
     pub async fn wait_ready(&self, key: &str, max_wait: Duration) -> bool {
         let deadline = tokio::time::Instant::now() + max_wait;
         let mut receiver = self.generation_tx.subscribe();
         loop {
             let health = self.get_health(key);
             let now = std::time::Instant::now();
-            match health.check_gate(now) {
+            match health.peek_gate(now) {
                 GateCheck::Allowed => return true,
                 GateCheck::OpenUntil(until) => {
                     let until_tokio = tokio::time::Instant::now()

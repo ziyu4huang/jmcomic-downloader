@@ -111,6 +111,7 @@ pub async fn list_tasks(State(ctx): State<ApiContext>) -> Response {
                 "state": state,
                 "downloadedImgCount": task.downloaded_img_count.load(Ordering::Relaxed),
                 "totalImgCount": task.total_img_count.load(Ordering::Relaxed),
+                "resolveAttempt": task.resolve_attempt.load(Ordering::Relaxed),
             })
         })
         .collect();

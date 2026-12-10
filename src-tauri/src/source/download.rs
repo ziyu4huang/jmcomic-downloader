@@ -5,6 +5,7 @@ use base64::{engine::general_purpose, Engine as _};
 use bytes::Bytes;
 use image::ImageFormat;
 use reqwest::StatusCode;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 use tracing::instrument;
 
@@ -17,7 +18,10 @@ use crate::guard::{GateError, Lane};
 
 /// 自定义漫画源的章节下载信息
 /// 图片链接由前端的extractor解析完毕后传给后端，后端不需要知道来源站点的任何细节
-#[derive(Debug, Clone, Default)]
+/// 需要序列化: 队列持久化时随任务写进`download_queue.json`，重启后不重新解析
+/// 需要Type: `resolve_chapter_response`命令的参数里带着它（bindings要导出给前端）
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase", default)]
 pub struct ResolvedChapter {
     pub pages: Vec<SourcePage>,
     /// 请求图片时携带的默认请求头
@@ -30,6 +34,31 @@ impl ResolvedChapter {
     /// 合并默认请求头与单张图片的请求头
     pub fn merge_headers(&self, headers: &HashMap<String, String>) -> HashMap<String, String> {
         merge_headers(&self.img_headers, headers)
+    }
+
+    /// 重新解析前后的图片列表是否完全相同(逐位置比较URL，数量或顺序变了都算变化)。
+    /// 完全相同就不必清临时目录，续传照常；有变化则必须清掉重下，防止按序号续传错位
+    pub fn pages_changed(&self, new: &ResolvedChapter) -> bool {
+        if self.pages.len() != new.pages.len() {
+            return true;
+        }
+        self.pages
+            .iter()
+            .zip(new.pages.iter())
+            .any(|(old_page, new_page)| old_page.url != new_page.url)
+    }
+}
+
+/// 清空章节的临时下载目录(重解析后链接变了，按序号续传会错位，宁可整章重下)。
+/// 目录不存在视为清理成功
+pub fn wipe_temp_images(temp_download_dir: &std::path::Path) -> eyre::Result<()> {
+    match std::fs::remove_dir_all(temp_download_dir) {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(eyre::Report::from(err).wrap_err(format!(
+            "清空临时下载目录`{}`失败",
+            temp_download_dir.display()
+        ))),
     }
 }
 
@@ -87,6 +116,79 @@ pub fn image_mime_type(format: ImageFormat) -> Option<&'static str> {
         ImageFormat::WebP => Some("image/webp"),
         ImageFormat::Gif => Some("image/gif"),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::source::types::SourcePage;
+
+    /// 造一页图片
+    fn page(url: &str) -> SourcePage {
+        SourcePage {
+            url: url.to_string(),
+            block_num: 0,
+            headers: HashMap::new(),
+        }
+    }
+
+    #[test]
+    fn 只换请求头不算链接变化() {
+        let old = ResolvedChapter {
+            pages: vec![page("https://a/1.webp"), page("https://a/2.webp")],
+            img_headers: HashMap::from([("referer".to_string(), "https://old".to_string())]),
+            cover: None,
+        };
+        let mut new = old.clone();
+        new.img_headers.insert("referer".to_string(), "https://new".to_string());
+
+        assert!(!old.pages_changed(&new));
+    }
+
+    #[test]
+    fn 顺序或数量变化算链接变化() {
+        let old = ResolvedChapter {
+            pages: vec![page("https://a/1.webp"), page("https://a/2.webp")],
+            img_headers: HashMap::new(),
+            cover: None,
+        };
+
+        // 顺序对调: URL序列变了，按序号续传会错位
+        let swapped = ResolvedChapter {
+            pages: vec![page("https://a/2.webp"), page("https://a/1.webp")],
+            img_headers: HashMap::new(),
+            cover: None,
+        };
+        assert!(old.pages_changed(&swapped));
+
+        // 数量变了
+        let longer = ResolvedChapter {
+            pages: vec![page("https://a/1.webp"), page("https://a/2.webp"), page("https://a/3.webp")],
+            img_headers: HashMap::new(),
+            cover: None,
+        };
+        assert!(old.pages_changed(&longer));
+
+        // 完全相同
+        let same = old.clone();
+        assert!(!old.pages_changed(&same));
+    }
+
+    #[test]
+    fn 清空临时目录对不存在的目录视为成功() {
+        let dir = std::env::temp_dir().join(format!("jm-wipe-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // 不存在: 成功
+        assert!(wipe_temp_images(&dir).is_ok());
+
+        // 存在: 清空后图片与.part都不在
+        std::fs::create_dir_all(&dir).expect("创建目录失败");
+        std::fs::write(dir.join("0001.webp"), b"x").expect("写文件失败");
+        std::fs::write(dir.join("0002.webp.part"), b"x").expect("写文件失败");
+        assert!(wipe_temp_images(&dir).is_ok());
+        assert!(!dir.exists());
     }
 }
 

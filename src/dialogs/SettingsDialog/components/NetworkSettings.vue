@@ -97,6 +97,15 @@ watch([() => store.config?.apiDomainMode, () => store.config?.customApiDomain], 
             :min="1"
             :parse="(x: string) => Number(x)" />
         </n-input-group>
+        <n-input-group class="w-65%">
+          <n-input-group-label size="small">{{ t('settings.network.chapterMaxResolves') }}</n-input-group-label>
+          <n-input-number
+            class="w-full"
+            v-model:value="store.config.chapterMaxResolves"
+            size="small"
+            :min="0"
+            :parse="(x: string) => Number(x)" />
+        </n-input-group>
       </div>
       <div class="flex items-center gap-4 select-none">
         <n-checkbox v-model:checked="store.config.enableSourceGuard" size="small">

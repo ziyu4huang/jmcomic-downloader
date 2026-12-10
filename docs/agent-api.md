@@ -77,9 +77,13 @@ curl -s -H "$AUTH" http://127.0.0.1:7357/api/download-health    # 全部来源�
 curl -s -X POST -H "$AUTH" http://127.0.0.1:7357/api/download-health/jm/reset   # 手动恢复JM
 ```
 
-快照每项为`{sourceKey, status(closed/halfOpen/open), cooldownUntilEpochMs, slowLevel, openStreak, lastError:{kind,message,atEpochMs}}`。熔断/恢复都会打WARN日志，可用`/api/logs?q=guard.open`查询。相关配置：`sourceChapterConcurrency`(同源并发,默认1)、`sourcePageIntervalMs`(默认1000)、`sourceImgIntervalMs`(默认100)、`imgMaxRetries`/`chapterMaxRetries`(默认3)、`enableSourceGuard`、`autoSwitchApiDomain`(线路下线时在内置线路间自动轮换，换线后可能需要重新登录)。
+快照每项为`{sourceKey, status(closed/halfOpen/open), cooldownUntilEpochMs, slowLevel, openStreak, lastError:{kind,message,atEpochMs}}`。熔断/恢复都会打WARN日志，可用`/api/logs?q=guard.open`查询。相关配置：`sourceChapterConcurrency`(同源并发,默认1)、`sourcePageIntervalMs`(默认1000)、`sourceImgIntervalMs`(默认100)、`imgMaxRetries`/`chapterMaxRetries`(默认3)、`chapterMaxResolves`(漫画源任务链接失效自动重解析预算,默认3,0为关闭)、`enableSourceGuard`、`autoSwitchApiDomain`(线路下线时在内置线路间自动轮换，换线后可能需要重新登录)。
 
-`GET /api/tasks`返回`{speedBytesPerSec, tasks:[{chapterId, comicId, comicTitle, chapterTitle, state, downloadedImgCount, totalImgCount}]}`，`state`为`Pending|Downloading|Paused|Completed|Failed`。
+`GET /api/tasks`返回`{speedBytesPerSec, tasks:[{chapterId, comicId, comicTitle, chapterTitle, state, downloadedImgCount, totalImgCount, resolveAttempt}]}`，`state`为`Pending|Downloading|Paused|Completed|Failed`，`resolveAttempt`为漫画源任务已用的重解析预算。
+
+**链接失效自动重解析(漫画源任务)**：一轮尝试里链接类错误(404/被拒/200非图片)达到3张就提前收尾并请求前端extractor重新解析该章节，换上新链接后清临时目录整章重下(防序号错位)。预算`chapterMaxResolves`随任务跨重启成立，用完只记日志；每源连续解析失败3次封5分钟(只拦自动，`POST /api/tasks/retry-failed`对漫画源任务会清零预算并强制下次尝试先重解析，注意循环调用它会放大解析请求量)。日志关键字：`请求重新解析`/`已重新解析图片链接`/`重新解析后链接没有变化`/`重新解析失败`/`重解析预算已用完`/`该来源的重解析处于冷却期`。
+
+**队列持久化与重启恢复**：队列每次状态变化后写进`app_data_dir/download_queue.json`(先写`.tmp`再原子改名)，pkill/崩溃也不丢。重启后后端自动恢复未完成任务——崩溃前在下载的任务先置为`Paused`(1~2秒后前端就绪会自动转回`Pending`继续下载)，已暂停/失败保持原状。因此启动后短暂窗口内看到的`Paused`不代表需要手动恢复；已完成的章节(目录里有`章节元数据.json`)不会重复进队列，未下完的章节靠临时目录里的已落盘图片做图片级续传。持久化文件损坏时会改名保留为`download_queue.json.broken-<时间戳>`并从空队列开始，日志关键字`恢复下载队列`/`写入下载队列失败`。文件版本比程序新时挂起写盘不覆盖。
 
 ### 修正元数据
 

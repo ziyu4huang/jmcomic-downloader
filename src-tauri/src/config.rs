@@ -40,6 +40,9 @@ pub struct Config {
     pub img_max_retries: u32,
     /// 章节下载失败时的自动重试次数
     pub chapter_max_retries: u32,
+    /// 漫画源任务图片链接失效后自动重解析的预算(每任务寿命内计次，0为关闭)。
+    /// 成功换上新链接才把章节重试计数归零，所以上界是(1+本值)×(1+章节重试次数)次尝试
+    pub chapter_max_resolves: u32,
     /// 下载保护总开关(节拍+熔断+自动降速)，出问题时可关掉排查
     pub enable_source_guard: bool,
     /// JM线路失效时自动换线(只在内置线路间轮换，换线后可能需要重新登录)
@@ -146,6 +149,7 @@ impl Config {
             source_img_interval_ms: 100,
             img_max_retries: 3,
             chapter_max_retries: 3,
+            chapter_max_resolves: 3,
             enable_source_guard: true,
             auto_switch_api_domain: true,
             download_all_favorites_interval_sec: 0,

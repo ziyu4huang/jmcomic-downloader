@@ -118,7 +118,8 @@ impl SourceHealth {
         self.inner.lock().slow_level
     }
 
-    /// 检查是否放行(Open过期时惰性转HalfOpen)
+    /// 检查是否放行(Open过期时惰性转HalfOpen)。
+    /// 半开放行时会占用探测名额——调用方必须真的发请求并用`succeed`/`fail`回报
     pub fn check_gate(&self, now: Instant) -> GateCheck {
         let mut inner = self.inner.lock();
         if inner.status == BreakerStatus::Open {
@@ -140,6 +141,29 @@ impl SourceHealth {
                 return GateCheck::WaitProbe;
             }
             inner.probe_in_flight = true;
+        }
+        GateCheck::Allowed
+    }
+
+    /// 只观察熔断是否打开、不占用半开探测名额。
+    /// 给`wait_ready`轮询与`acquire`排节拍后的二次检查用：
+    /// - `wait_ready`自己不发请求，用`check_gate`会把探测位占走且没人回报；
+    /// - `acquire`的二次检查发生在自己已占探测位之后，再判`WaitProbe`会等自己、无限死锁
+    ///   (2026-12-10重解析冒烟实测踩中：半开期的请求全部卡死到调用超时)
+    pub fn peek_gate(&self, now: Instant) -> GateCheck {
+        let mut inner = self.inner.lock();
+        if inner.status == BreakerStatus::Open {
+            let Some(until) = inner.cooldown_until else {
+                inner.status = BreakerStatus::Closed;
+                return GateCheck::Allowed;
+            };
+            if now < until {
+                return GateCheck::OpenUntil(until);
+            }
+            // 冷却到期，进入半开试水(只转状态，不占探测名额)
+            inner.status = BreakerStatus::HalfOpen;
+            inner.probe_in_flight = false;
+            inner.probe_successes = 0;
         }
         GateCheck::Allowed
     }

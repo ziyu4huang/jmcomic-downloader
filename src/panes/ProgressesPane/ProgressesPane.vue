@@ -2,6 +2,7 @@
 import { onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { commands, events } from '../../bindings.ts'
+import type { DownloadEvent, DownloadTaskState } from '../../bindings.ts'
 import { open } from '@tauri-apps/plugin-dialog'
 import { PhFolderOpen, PhGearSix } from '@phosphor-icons/vue'
 import { useStore } from '../../store.ts'
@@ -10,6 +11,7 @@ import UncompletedProgresses from './components/UncompletedProgresses.vue'
 import CompletedProgresses from './components/CompletedProgresses.vue'
 import { ProgressData } from '../../types.ts'
 import ExportProgresses from './components/ExportProgresses.vue'
+import { queueSnapshotToProgresses } from './queueSnapshot.ts'
 import { NButton, NIcon, NInput, NInputGroup, NInputGroupLabel, NTabPane, NTabs } from 'naive-ui'
 
 const { t } = useI18n()
@@ -21,70 +23,109 @@ const settingsDialogShowing = ref<boolean>(false)
 const downloadSpeed = ref<string>('')
 
 let unListenDownloadEvent: (() => void) | undefined
+
+/** 按任务状态拼进度提示文案(TaskUpdate事件与启动快照共用，保证文案一致) */
+function buildIndicator(state: DownloadTaskState, done: number, total: number): string {
+  let indicator = ''
+  if (state === 'Pending') {
+    indicator = t('downloadState.queue')
+  } else if (state === 'Downloading') {
+    indicator = t('downloadState.downloading')
+  } else if (state === 'Paused') {
+    indicator = t('downloadState.paused')
+  } else if (state === 'Completed') {
+    indicator = t('downloadState.completed')
+  } else if (state === 'Failed') {
+    indicator = t('downloadState.failed')
+  }
+  if (total !== 0) {
+    indicator += ` ${done}/${total}`
+  }
+  return indicator
+}
+
+async function handleDownloadEvent(payload: DownloadEvent) {
+  const { event, data } = payload
+  if (event === 'Speed') {
+    downloadSpeed.value = data.speed
+  } else if (event === 'Sleeping') {
+    const progressData = store.progresses.get(data.chapterId)
+    if (progressData !== undefined) {
+      progressData.indicator = t('downloadState.sleeping', { seconds: data.remainingSec })
+    }
+  } else if (event === 'Resolving') {
+    const progressData = store.progresses.get(data.chapterId)
+    if (progressData !== undefined) {
+      progressData.indicator = t('downloadState.resolving', { attempt: data.attempt, max: data.maxAttempts })
+    }
+  } else if (event === 'TaskCreate') {
+    const { chapterInfo, downloadedImgCount, totalImgCount } = data
+
+    store.progresses.set(chapterInfo.chapterId, {
+      ...data,
+      percentage: 0,
+      indicator: t('downloadState.queueWithCount', { done: downloadedImgCount, total: totalImgCount }),
+    })
+  } else if (event === 'TaskUpdate') {
+    const { chapterId, state, downloadedImgCount, totalImgCount } = data
+
+    const progressData = store.progresses.get(chapterId)
+    if (progressData === undefined) {
+      return
+    }
+
+    progressData.state = state
+    progressData.downloadedImgCount = downloadedImgCount
+    progressData.totalImgCount = totalImgCount
+
+    if (state === 'Completed') {
+      progressData.chapterInfo.isDownloaded = true
+      await syncPickedComic()
+      await syncComicInSearch(progressData)
+      await syncComicInFavorite(progressData)
+      await syncComicInWeekly(progressData)
+    }
+
+    progressData.percentage = (downloadedImgCount / totalImgCount) * 100
+
+    progressData.indicator = buildIndicator(state, downloadedImgCount, totalImgCount)
+  } else if (event === 'TaskDelete') {
+    store.progresses.delete(data.chapterId)
+  }
+}
+
+/** 快照是否已填充完成：填充完成前事件先进缓冲区，之后按序回放 */
+let snapshotLoaded = false
+const bufferedDownloadEvents: DownloadEvent[] = []
+
 onMounted(async () => {
   await events.downloadEvent
-    .listen(async ({ payload: { event, data } }) => {
-      if (event === 'Speed') {
-        downloadSpeed.value = data.speed
-      } else if (event === 'Sleeping') {
-        const progressData = store.progresses.get(data.chapterId)
-        if (progressData !== undefined) {
-          progressData.indicator = t('downloadState.sleeping', { seconds: data.remainingSec })
-        }
-      } else if (event === 'TaskCreate') {
-        const { chapterInfo, downloadedImgCount, totalImgCount } = data
-
-        store.progresses.set(chapterInfo.chapterId, {
-          ...data,
-          percentage: 0,
-          indicator: t('downloadState.queueWithCount', { done: downloadedImgCount, total: totalImgCount }),
-        })
-      } else if (event === 'TaskUpdate') {
-        const { chapterId, state, downloadedImgCount, totalImgCount } = data
-
-        const progressData = store.progresses.get(chapterId)
-        if (progressData === undefined) {
-          return
-        }
-
-        progressData.state = state
-        progressData.downloadedImgCount = downloadedImgCount
-        progressData.totalImgCount = totalImgCount
-
-        if (state === 'Completed') {
-          progressData.chapterInfo.isDownloaded = true
-          await syncPickedComic()
-          await syncComicInSearch(progressData)
-          await syncComicInFavorite(progressData)
-          await syncComicInWeekly(progressData)
-        }
-
-        progressData.percentage = (downloadedImgCount / totalImgCount) * 100
-
-        let indicator = ''
-        if (state === 'Pending') {
-          indicator = t('downloadState.queue')
-        } else if (state === 'Downloading') {
-          indicator = t('downloadState.downloading')
-        } else if (state === 'Paused') {
-          indicator = t('downloadState.paused')
-        } else if (state === 'Completed') {
-          indicator = t('downloadState.completed')
-        } else if (state === 'Failed') {
-          indicator = t('downloadState.failed')
-        }
-        if (totalImgCount !== 0) {
-          indicator += ` ${downloadedImgCount}/${totalImgCount}`
-        }
-
-        progressData.indicator = indicator
-      } else if (event === 'TaskDelete') {
-        store.progresses.delete(data.chapterId)
+    .listen(async ({ payload }) => {
+      // 快照与事件之间不丢也不乱：监听先注册(事件缓冲)，快照是监听之后拉的一致视图
+      if (!snapshotLoaded) {
+        bufferedDownloadEvents.push(payload)
+        return
       }
+      await handleDownloadEvent(payload)
     })
     .then((unListenFn) => {
       unListenDownloadEvent = unListenFn
     })
+
+  // 后端启动恢复的队列不发TaskCreate事件(启动阶段前端收不到)，从快照补全进度表
+  const result = await commands.getDownloadTasks()
+  if (result.status === 'ok') {
+    for (const [chapterId, progress] of queueSnapshotToProgresses(result.data, buildIndicator)) {
+      if (!store.progresses.has(chapterId)) {
+        store.progresses.set(chapterId, progress)
+      }
+    }
+  }
+
+  snapshotLoaded = true
+  for (const payload of bufferedDownloadEvents.splice(0)) {
+    await handleDownloadEvent(payload)
+  }
 })
 
 onUnmounted(() => {

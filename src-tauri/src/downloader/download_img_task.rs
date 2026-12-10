@@ -141,6 +141,10 @@ impl DownloadImgTask {
         // 图片级自动重试: 限流/服务器错误/网络问题退避后重试；站点冷却时耐心等待且不计次数
         // (NotFound/被拒/挑战页重试也没用，直接交给章节级处理)
         let max_retries = self.app.get_config().read().img_max_retries.max(1);
+        // 漫画源任务的链接类错误计数与提前收尾阈值(内置JM每次现取链接，不存在"链接过期")
+        let is_source_task = self.download_task.resolved().is_some();
+        let early_stop_threshold =
+            is_source_task.then_some(crate::downloader::resolve::LINK_ERROR_EARLY_STOP);
         let retriable = |err: &crate::image_fetch::FetchError| {
             matches!(
                 err.kind,
@@ -154,7 +158,9 @@ impl DownloadImgTask {
         };
         let mut attempt = 0u32;
         let (img_data, format) = loop {
-            let fetch_result = match &self.download_task.resolved {
+            // 先克隆Arc再await，不跨await持锁
+            let resolved = self.download_task.resolved();
+            let fetch_result = match &resolved {
                 None => self.app.get_jm_client().get_img_data_and_format(url).await,
                 Some(resolved) => {
                     let headers = resolved.merge_headers(&self.headers);
@@ -165,8 +171,27 @@ impl DownloadImgTask {
             match fetch_result {
                 Ok(data) => break data,
                 Err(err) => {
-                    // 站点冷却中: 等到冷却结束再试，不算尝试次数
+                    // 链接类错误(404/被拒/200非图片)计数: 章节级拿它触发重解析
+                    if is_source_task && err.kind.is_some_and(|kind| kind.is_link_expired()) {
+                        self.download_task
+                            .img_link_errors
+                            .fetch_add(1, Ordering::Relaxed);
+                    }
+                    // 站点冷却中: 等到冷却结束再试，不算尝试次数；
+                    // 但漫画源任务的本轮链接类错误已够多时提前收尾，免得熔断把章节失败拖到几十小时后
                     if let Some(retry_at) = err.retry_at {
+                        if early_stop_threshold.is_some_and(|threshold| {
+                            self.download_task.img_link_errors.load(Ordering::Relaxed) >= threshold
+                        }) {
+                            tracing::warn!(
+                                err_title = "图片链接持续失效，本轮提前收尾",
+                                message = format!(
+                                    "`{url}`: {err}；本轮已积累{}个链接类错误，交给章节级重新解析",
+                                    self.download_task.img_link_errors.load(Ordering::Relaxed)
+                                )
+                            );
+                            return;
+                        }
                         let wait = retry_at
                             .duration_since(std::time::Instant::now())
                             .min(Duration::from_secs(30 * 60))
@@ -318,6 +343,19 @@ pub fn calculate_block_num(scramble_id: i64, id: i64, filename: &str) -> u32 {
     }
 }
 
+/// 先写`.part`再原子改名：进程被杀时不会留下写了一半的图片被续传当成已下载
+/// (遗留的`.part`会被清理临时目录的逻辑删掉，也不计入可续传图片数)
+fn write_and_rename(part_path: &Path, save_path: &Path, data: &[u8]) -> eyre::Result<()> {
+    std::fs::write(part_path, data)
+        .wrap_err(format!("保存图片`{}`失败", part_path.display()))?;
+    std::fs::rename(part_path, save_path).wrap_err(format!(
+        "将`{}`改名为`{}`失败",
+        part_path.display(),
+        save_path.display()
+    ))?;
+    Ok(())
+}
+
 #[instrument(
     level = "error",
     skip_all,
@@ -335,9 +373,10 @@ async fn save_img(
     src_img_data: Bytes,
     src_format: ImageFormat,
 ) -> eyre::Result<()> {
+    let part_path = save_path.with_extension("part");
+
     if src_format == ImageFormat::Gif {
-        std::fs::write(save_path, src_img_data)
-            .wrap_err(format!("保存图片`{}`失败", save_path.display()))?;
+        write_and_rename(&part_path, save_path, &src_img_data)?;
         tracing::trace!("图片成功保存到磁盘");
         return Ok(());
     }
@@ -374,8 +413,7 @@ async fn save_img(
             }
         }
 
-        std::fs::write(&save_path, dst_img_data)
-            .wrap_err(format!("保存图片`{}`失败", save_path.display()))?;
+        write_and_rename(&part_path, &save_path, &dst_img_data)?;
         Ok(())
     };
 

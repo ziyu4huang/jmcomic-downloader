@@ -56,6 +56,15 @@ impl ErrorKind {
             ErrorKind::NotFound | ErrorKind::Local => u32::MAX,
         }
     }
+
+    /// 这类错误说明"图片链接本身失效了"(404/被拒/200但不是图片)，重试同一链接没用，
+    /// 重新解析章节链接才有可能救回来；限流/服务器错误/网络问题/挑战页不算，交给现有重试与冷却
+    pub fn is_link_expired(self) -> bool {
+        matches!(
+            self,
+            ErrorKind::NotFound | ErrorKind::Blocked | ErrorKind::BadResponse
+        )
+    }
 }
 
 /// 一次站点请求的失败信息
@@ -200,6 +209,21 @@ fn body_snippet(body: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 只有链接类失效(404/被拒/200但不是图片)判定为"需要重解析"
+    #[test]
+    fn 链接失效类别判定() {
+        assert!(ErrorKind::NotFound.is_link_expired());
+        assert!(ErrorKind::Blocked.is_link_expired());
+        assert!(ErrorKind::BadResponse.is_link_expired());
+        // 瞬时或站点性问题: 重解析救不了，交给现有重试与冷却
+        assert!(!ErrorKind::RateLimited.is_link_expired());
+        assert!(!ErrorKind::Challenge.is_link_expired());
+        assert!(!ErrorKind::ServerError.is_link_expired());
+        assert!(!ErrorKind::Network.is_link_expired());
+        assert!(!ErrorKind::DomainDead.is_link_expired());
+        assert!(!ErrorKind::Local.is_link_expired());
+    }
 
     #[test]
     fn 四百二十九归类为限流并带上限的重试等待() {

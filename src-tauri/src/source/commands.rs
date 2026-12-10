@@ -281,6 +281,47 @@ fn create_source_download_task_inner(
     download_manager.create_source_download_task(comic, chapter_id, resolved)
 }
 
+/// 前端extractor回传重解析结果(后端在图片链接失效后发`ResolveChapterRequest`事件请求重解析)。
+/// `resolved`为`None`或`pages`为空都视为解析失败
+#[allow(clippy::needless_pass_by_value)]
+#[tauri::command(async)]
+#[specta::specta]
+#[instrument(level = "error", skip_all, fields(request_id = request_id))]
+pub fn resolve_chapter_response(
+    app: AppHandle,
+    request_id: i64,
+    resolved: Option<ResolvedChapter>,
+    error: Option<String>,
+) -> CommandResult<bool> {
+    let response = if let Some(error) = error {
+        crate::downloader::resolve::ResolveResponse::Failed(error)
+    } else {
+        match resolved {
+            Some(resolved) if !resolved.pages.is_empty() => {
+                crate::downloader::resolve::ResolveResponse::Resolved(resolved)
+            }
+            // pages有值但为空: 按失败处理，否则下载方会把downloaded==total==0当成下完了
+            Some(_) => crate::downloader::resolve::ResolveResponse::Failed(
+                "重新解析成功但图片链接列表为空".to_string(),
+            ),
+            None => crate::downloader::resolve::ResolveResponse::Failed(
+                "前端未返回解析结果".to_string(),
+            ),
+        }
+    };
+
+    let delivered = app
+        .get_resolve_broker()
+        .resolve(request_id, response);
+    if !delivered {
+        tracing::warn!(
+            err_title = "重解析结果无人接收",
+            message = format!("requestId={request_id}的请求已超时或不存在(迟到的回应被忽略)")
+        );
+    }
+    Ok(delivered)
+}
+
 /// 下载自定义漫画源漫画的封面，返回data url，失败时返回`None`
 #[allow(clippy::needless_pass_by_value)]
 #[tauri::command(async)]

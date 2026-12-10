@@ -37,6 +37,14 @@ pub enum DownloadEvent {
         downloaded_img_count: u32,
         total_img_count: u32,
     },
+
+    /// 正在重新解析章节图片链接(漫画源任务链接失效后的自动救回)，前端用来更新指示文案
+    #[serde(rename_all = "camelCase")]
+    Resolving {
+        chapter_id: i64,
+        attempt: u32,
+        max_attempts: u32,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
@@ -167,4 +175,21 @@ pub struct AgentUiRequest {
     pub action: String,
     /// 动作的参数，由前端agentBridge解释
     pub args: serde_json::Value,
+}
+
+/// 后端请求前端extractor重新解析章节图片链接(漫画源任务链接失效后的自动救回)，
+/// 前端解析完用`resolve_chapter_response`命令回传结果
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+#[serde(rename_all = "camelCase")]
+pub struct ResolveChapterRequest {
+    pub request_id: i64,
+    pub chapter_id: i64,
+    /// 漫画源ID(extractor按它路由)
+    pub source_id: String,
+    /// 漫画在来源站点中的ID
+    pub comic_id: String,
+    /// 章节在来源站点中的ID(extractor的解析参数)
+    pub source_chapter_id: String,
+    pub comic_title: String,
+    pub chapter_title: String,
 }

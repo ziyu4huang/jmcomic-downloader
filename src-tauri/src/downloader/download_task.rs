@@ -2,7 +2,7 @@ use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
         Arc,
     },
     time::Duration,
@@ -28,13 +28,14 @@ use crate::{
     downloader::{
         download_img_task::{calculate_block_num, DownloadImgTask},
         download_task_state::DownloadTaskState,
+        resolve::{RESOLVE_TIMEOUT, ResolveResponse},
     },
-    events::DownloadEvent,
+    events::{DownloadEvent, ResolveChapterRequest},
     extensions::{AppHandleExt, EyreReportToMessage},
     guard,
     jm_client::IMAGE_DOMAIN,
     source::{
-        download::{self as source_download, ResolvedChapter},
+        download::{self as source_download, wipe_temp_images, ResolvedChapter},
         types::SourcePage,
     },
     types::{ChapterInfo, Comic},
@@ -55,8 +56,21 @@ pub struct DownloadTask {
     pub attempt: AtomicU32,
     /// 重试的退避截止时刻(主循环等到这个时刻才重新排队)，`None`表示不在退避中
     pub retry_at: parking_lot::Mutex<Option<tokio::time::Instant>>,
-    /// 自定义漫画源解析完毕的下载信息，内置JM来源的任务为`None`
-    pub resolved: Option<Arc<ResolvedChapter>>,
+    /// 自定义漫画源解析完毕的下载信息，内置JM来源的任务为`None`。
+    /// RwLock支持重解析后原地换新链接(只在两次尝试之间换，读与写都拿到完整整体)；
+    /// 读取用`resolved()`访问器，克隆Arc，不跨await持锁
+    resolved: parking_lot::RwLock<Option<Arc<ResolvedChapter>>>,
+    /// "恢复后待继续"标记：崩溃前正在下载的任务恢复后先置Paused并带此标记，
+    /// 前端就绪后调`resume_restored_download_tasks`继续；任何人工操作(暂停/恢复)都会清掉它。
+    /// 带标记的任务写盘时仍记为`Pending`，再崩一次也不丢"原来在下载"的事实
+    pub resume_pending: AtomicBool,
+    /// 本轮尝试里链接类错误(404/被拒/200非图片)的图片数，重解析的触发依据；每次尝试开头归零
+    pub img_link_errors: AtomicU32,
+    /// 本任务寿命内已用的重解析预算(随队列持久化，跨重启成立，防止每次重启都重新薅一遍)。
+    /// 只有成功换上新链接才由人工操作(retry-failed/恢复)清零
+    pub resolve_attempt: AtomicU32,
+    /// 人工请求的重解析标记(retry-failed置位)：下次尝试开头强制重解析，绕过每源门控
+    pub resolve_requested: AtomicBool,
 }
 
 impl DownloadTask {
@@ -85,9 +99,77 @@ impl DownloadTask {
     )]
     pub fn new_with_resolved(
         app: AppHandle,
+        comic: Comic,
+        chapter_id: i64,
+        resolved: Option<ResolvedChapter>,
+    ) -> eyre::Result<Arc<Self>> {
+        let task = Self::build(
+            app,
+            comic,
+            chapter_id,
+            resolved,
+            DownloadTaskState::Pending,
+            false,
+            0,
+            0,
+            0,
+        )?;
+        tauri::async_runtime::spawn(task.clone().process(true));
+        Ok(task)
+    }
+
+    /// 恢复持久化的下载任务：初始状态与"待继续"标记由队列文件给出，
+    /// 已下载数用临时目录里已落盘的图片现数(下载时靠跳过已存在文件实现图片级续传)。
+    /// 不向前端发`TaskCreate`事件——前端启动时会拉任务快照，恢复的任务由快照进入界面
+    #[instrument(
+        level = "error",
+        skip_all,
+        fields(
+            comic_id = comic.id,
+            comic_title = comic.name,
+            chapter_id = chapter_id
+        )
+    )]
+    #[allow(clippy::too_many_arguments)]
+    pub fn restore(
+        app: AppHandle,
+        comic: Comic,
+        chapter_id: i64,
+        resolved: Option<ResolvedChapter>,
+        initial_state: DownloadTaskState,
+        resume_pending: bool,
+        downloaded_img_count: u32,
+        total_img_count: u32,
+        resolve_attempt: u32,
+    ) -> eyre::Result<Arc<Self>> {
+        let task = Self::build(
+            app,
+            comic,
+            chapter_id,
+            resolved,
+            initial_state,
+            resume_pending,
+            downloaded_img_count,
+            total_img_count,
+            resolve_attempt,
+        )?;
+        tauri::async_runtime::spawn(task.clone().process(false));
+        Ok(task)
+    }
+
+    /// 公共构造：按需重算下载目录字段、找到章节信息、建watch通道。
+    /// `new_with_resolved`与`restore`的区别只在初始值与是否发`TaskCreate`
+    #[allow(clippy::too_many_arguments)]
+    fn build(
+        app: AppHandle,
         mut comic: Comic,
         chapter_id: i64,
         resolved: Option<ResolvedChapter>,
+        initial_state: DownloadTaskState,
+        resume_pending: bool,
+        downloaded_img_count: u32,
+        total_img_count: u32,
+        resolve_attempt: u32,
     ) -> eyre::Result<Arc<Self>> {
         comic
             .ensure_download_dir_fields(&app)
@@ -100,7 +182,7 @@ impl DownloadTask {
             .cloned()
             .ok_or_eyre(format!("未找到章节ID为`{chapter_id}`的章节信息"))?;
 
-        let (state_sender, _) = watch::channel(DownloadTaskState::Pending);
+        let (state_sender, _) = watch::channel(initial_state);
         let (delete_sender, _) = watch::channel(());
         let (exit_sender, _) = watch::channel(());
 
@@ -111,16 +193,29 @@ impl DownloadTask {
             state_sender,
             delete_sender,
             exit_sender,
-            downloaded_img_count: Arc::new(AtomicU32::new(0)),
-            total_img_count: Arc::new(AtomicU32::new(0)),
+            downloaded_img_count: Arc::new(AtomicU32::new(downloaded_img_count)),
+            total_img_count: Arc::new(AtomicU32::new(total_img_count)),
             attempt: AtomicU32::new(0),
             retry_at: parking_lot::Mutex::new(None),
-            resolved: resolved.map(Arc::new),
+            resolved: parking_lot::RwLock::new(resolved.map(Arc::new)),
+            resume_pending: AtomicBool::new(resume_pending),
+            img_link_errors: AtomicU32::new(0),
+            resolve_attempt: AtomicU32::new(resolve_attempt),
+            resolve_requested: AtomicBool::new(false),
         });
 
-        tauri::async_runtime::spawn(task.clone().process());
-
         Ok(task)
+    }
+
+    /// 当前生效的图片链接。克隆Arc，调用方可安全持有跨await
+    pub fn resolved(&self) -> Option<Arc<ResolvedChapter>> {
+        self.resolved.read().clone()
+    }
+
+    /// 原地换上新解析的链接。只在两次尝试之间调用(强制路径在尝试开头、
+    /// 反应式路径在所有图片任务结束后)；换入后由调用方发脏信号写盘
+    pub fn replace_resolved(&self, resolved: ResolvedChapter) {
+        *self.resolved.write() = Some(Arc::new(resolved));
     }
 
     #[instrument(
@@ -134,8 +229,12 @@ impl DownloadTask {
             order = self.chapter_info.order
         )
     )]
-    async fn process(self: Arc<Self>) {
-        self.emit_download_task_create_event();
+    /// `emit_create_event`为`false`时不发`TaskCreate`：恢复的队列由前端拉快照进入界面，
+    /// 启动阶段发的该事件前端根本收不到(webview还没加载)，序列化整本漫画纯属浪费
+    async fn process(self: Arc<Self>, emit_create_event: bool) {
+        if emit_create_event {
+            self.emit_download_task_create_event();
+        }
 
         let mut state_receiver = self.state_sender.subscribe();
         state_receiver.mark_changed();
@@ -206,6 +305,14 @@ impl DownloadTask {
         // 重试时图片计数要归零重来
         self.downloaded_img_count.store(0, Ordering::Relaxed);
         self.total_img_count.store(0, Ordering::Relaxed);
+        // 本轮尝试的链接类错误计数也归零(它是触发重解析的依据)
+        self.img_link_errors.store(0, Ordering::Relaxed);
+
+        // 人工请求的重解析(retry-failed置位)：尝试开头先换上新链接，绕过每源门控。
+        // 失败了也不拦流程，照常按(可能过期的)链接继续试
+        if self.resolve_requested.swap(false, Ordering::Relaxed) {
+            self.re_resolve_links(true).await;
+        }
 
         if let Err(err) = self.comic.save_comic_metadata() {
             let err_title = "保存元数据失败";
@@ -239,6 +346,8 @@ impl DownloadTask {
         #[allow(clippy::cast_possible_truncation)]
         self.total_img_count
             .fetch_add(urls_with_block_num.len() as u32, Ordering::Relaxed);
+        // 图片总数确定了，持久化文件里的总数也要跟上
+        self.app.get_download_manager().mark_queue_dirty();
 
         let Some(temp_download_dir) = self.create_temp_download_dir() else {
             return;
@@ -259,6 +368,19 @@ impl DownloadTask {
         let downloaded_img_count = self.downloaded_img_count.load(Ordering::Relaxed);
         let total_img_count = self.total_img_count.load(Ordering::Relaxed);
         if downloaded_img_count != total_img_count {
+            // 本轮出现了链接类错误且章节不完整: 先请前端重解析换新链接，救回来就重新排队。
+            // 放在章节重试计数之前: 换上新链接后重试才有意义，且重解析预算与重试次数互不侵占
+            if self.img_link_errors.load(Ordering::Relaxed) > 0
+                && self.re_resolve_links(false).await
+            {
+                self.attempt.store(0, Ordering::Relaxed);
+                self.total_img_count.store(0, Ordering::Relaxed);
+                self.downloaded_img_count.store(0, Ordering::Relaxed);
+                *self.retry_at.lock() = Some(tokio::time::Instant::now() + chapter_retry_backoff(1));
+                self.set_state(DownloadTaskState::Pending);
+                self.emit_download_task_update_event();
+                return;
+            }
             // 图片级失败累积成章节不完整: 退避后自动重试(状态回Pending，主循环等退避结束后重新排队)
             let attempt = self.attempt.fetch_add(1, Ordering::Relaxed) + 1;
             let max_retries = self.app.get_config().read().chapter_max_retries.max(1);
@@ -319,11 +441,214 @@ impl DownloadTask {
         self.emit_download_task_update_event();
     }
 
+    /// 请求前端extractor重新解析本章节的图片链接，成功换上新链接返回`true`(调用方负责重新排队)。
+    /// 链接没变、预算用完、门控拦截、解析失败、超时都返回`false`；
+    /// `forced`为人工触发(retry-failed置位)，绕过每源门控
+    #[instrument(
+        level = "error",
+        skip_all,
+        fields(chapter_id = self.chapter_info.chapter_id)
+    )]
+    async fn re_resolve_links(&self, forced: bool) -> bool {
+        // 只有自定义漫画源任务才有"重新解析"这回事(内置JM每次下载时现取链接)
+        let Some(source) = &self.comic.source else {
+            return false;
+        };
+        let Some(source_chapter_id) = &self.chapter_info.source_chapter_id else {
+            return false;
+        };
+        let chapter_id = self.chapter_info.chapter_id;
+
+        let max_attempts = self.app.get_config().read().chapter_max_resolves;
+        if max_attempts == 0 {
+            return false;
+        }
+        let resolve_attempt = self.resolve_attempt.load(Ordering::Relaxed);
+        if resolve_attempt >= max_attempts {
+            // 到顶时首次尝试记warn，之后每轮只记debug，别刷屏
+            if resolve_attempt == max_attempts {
+                tracing::warn!(
+                    err_title = "重解析预算已用完",
+                    message = format!(
+                        "`{}`(chapter_id={chapter_id})已重解析{resolve_attempt}次仍失效，不再自动重解析(用「重试失败任务」可人工重置预算)",
+                        self.chapter_info.chapter_title
+                    )
+                );
+            } else {
+                tracing::debug!(
+                    err_title = "重解析预算已用完",
+                    message = format!("`{}`(chapter_id={chapter_id})", self.chapter_info.chapter_title)
+                );
+            }
+            return false;
+        }
+
+        // 每源门控(人工强制绕过)：站点解析持续失败时先停一段时间，别无限骚扰
+        let manager = self.app.get_download_manager();
+        let source_key = guard::source_key(&self.comic);
+        if !forced {
+            let now = std::time::Instant::now();
+            let allowed = {
+                let mut gates = manager.resolve_gates.write();
+                gates.entry(source_key.clone()).or_default().allows(now)
+            };
+            if !allowed {
+                tracing::warn!(
+                    err_title = "该来源的重解析处于冷却期",
+                    message = format!("source={source_key}，跳过自动重解析(人工重试不受影响)")
+                );
+                return false;
+            }
+        }
+
+        let resolve_attempt = self.resolve_attempt.fetch_add(1, Ordering::Relaxed) + 1;
+        tracing::info!(
+            err_title = "检测到图片链接失效，请求重新解析",
+            message = format!(
+                "`{}`(chapter_id={chapter_id})，第{resolve_attempt}/{max_attempts}次重解析",
+                self.chapter_info.chapter_title
+            )
+        );
+
+        // 站点冷却中先等一轮(最多120秒)再发事件：冷却期里extractor的页面请求会被guard拦掉，
+        // 前端会立刻回传失败白费预算——必须等gate放行后再请求前端解析
+        if self.app.get_config().read().enable_source_guard {
+            let source_guard = self.app.get_source_guard().inner().clone();
+            source_guard.refresh_config(&self.app.get_config().read());
+            if !source_guard
+                .wait_ready(&source_key, std::time::Duration::from_secs(120))
+                .await
+            {
+                tracing::warn!(
+                    err_title = "站点冷却未结束，本次重解析放弃",
+                    message = format!("source={source_key}，等下一轮重试")
+                );
+                // 不记门控失败(不是解析的错)，预算放回
+                self.resolve_attempt.fetch_sub(1, Ordering::Relaxed);
+                return false;
+            }
+        }
+
+        // 事件里只带ID与标题，前端拿这些去驱动extractor
+        let (request_id, pending) = self.app.get_resolve_broker().create();
+        let _ = ResolveChapterRequest {
+            request_id,
+            chapter_id,
+            source_id: source.source_id.clone(),
+            comic_id: source.comic_id.clone(),
+            source_chapter_id: source_chapter_id.clone(),
+            comic_title: self.comic.name.clone(),
+            chapter_title: self.chapter_info.chapter_title.clone(),
+        }
+        .emit(&self.app);
+        self.emit_resolving_event(resolve_attempt, max_attempts);
+
+        match pending.wait(RESOLVE_TIMEOUT).await {
+            Some(ResolveResponse::Resolved(mut new_resolved)) => {
+                // 沿用旧封面(前端重解析不回传封面；封面在磁盘上已存在时本来就会跳过)
+                if let Some(old) = &self.resolved() {
+                    if new_resolved.cover.is_none() {
+                        new_resolved.cover = old.cover.clone();
+                    }
+                }
+                let unchanged = self
+                    .resolved()
+                    .is_some_and(|old| !old.pages_changed(&new_resolved));
+                if unchanged {
+                    tracing::info!(
+                        err_title = "重新解析后链接没有变化",
+                        message = format!(
+                            "`{}`(chapter_id={chapter_id})解析出的链接与之前完全相同，维持现状继续重试",
+                            self.chapter_info.chapter_title
+                        )
+                    );
+                    let now = std::time::Instant::now();
+                    manager
+                        .resolve_gates
+                        .write()
+                        .entry(source_key)
+                        .or_default()
+                        .record_success();
+                    return false;
+                }
+                // 链接变了: 清空临时目录防序号错位(宁可整章重下也不下错图)
+                if let Ok(temp_dir) = self.chapter_info.get_temp_download_dir() {
+                    if let Err(err) = wipe_temp_images(&temp_dir) {
+                        let err_title = "重解析后清空临时目录失败";
+                        let message = err.to_message();
+                        tracing::error!(err_title, message);
+                        // 保留旧链接与新预算，下轮尝试走原路
+                        self.resolve_attempt.fetch_sub(1, Ordering::Relaxed);
+                        return false;
+                    }
+                }
+                self.replace_resolved(new_resolved);
+                self.app.get_download_manager().mark_queue_dirty();
+                tracing::info!(
+                    err_title = "已重新解析图片链接",
+                    message = format!(
+                        "`{}`(chapter_id={chapter_id})换上新链接继续下载(第{resolve_attempt}/{max_attempts}次重解析)",
+                        self.chapter_info.chapter_title
+                    )
+                );
+                let now = std::time::Instant::now();
+                manager
+                    .resolve_gates
+                    .write()
+                    .entry(source_key)
+                    .or_default()
+                    .record_success();
+                true
+            }
+            Some(ResolveResponse::Failed(reason)) => {
+                tracing::warn!(
+                    err_title = "重新解析失败",
+                    message = format!("`{}`(chapter_id={chapter_id}): {reason}", self.chapter_info.chapter_title)
+                );
+                let now = std::time::Instant::now();
+                manager
+                    .resolve_gates
+                    .write()
+                    .entry(source_key)
+                    .or_default()
+                    .record_failure(now);
+                false
+            }
+            None => {
+                tracing::warn!(
+                    err_title = "重新解析超时",
+                    message = format!(
+                        "`{}`(chapter_id={chapter_id})等了{}秒前端没有回应(前端未就绪或extractor挂了)",
+                        self.chapter_info.chapter_title,
+                        RESOLVE_TIMEOUT.as_secs()
+                    )
+                );
+                let now = std::time::Instant::now();
+                manager
+                    .resolve_gates
+                    .write()
+                    .entry(source_key)
+                    .or_default()
+                    .record_failure(now);
+                false
+            }
+        }
+    }
+
+    fn emit_resolving_event(&self, attempt: u32, max_attempts: u32) {
+        let _ = DownloadEvent::Resolving {
+            chapter_id: self.chapter_info.chapter_id,
+            attempt,
+            max_attempts,
+        }
+        .emit(&self.app);
+    }
+
     #[instrument(level = "error", skip_all)]
     async fn download_cover(&self) -> eyre::Result<()> {
         // 自定义漫画源的封面链接和请求头由extractor提供
-        if let Some(resolved) = &self.resolved {
-            self.download_cover_from_source(resolved).await;
+        if let Some(resolved) = self.resolved() {
+            self.download_cover_from_source(&resolved).await;
             return Ok(());
         }
 
@@ -453,7 +778,7 @@ impl DownloadTask {
     #[instrument(level = "error", skip_all)]
     async fn get_urls_with_block_num(&self, chapter_id: i64) -> Option<Vec<SourcePage>> {
         // 自定义漫画源的图片链接已经由extractor解析完毕
-        if let Some(resolved) = &self.resolved {
+        if let Some(resolved) = self.resolved() {
             return Some(resolved.pages.clone());
         }
 
@@ -689,6 +1014,8 @@ impl DownloadTask {
             let message = err.to_message();
             tracing::error!(err_title, message);
         }
+        // 队列状态变了，通知写线程把最新队列写进磁盘(先改状态再发信号，写盘时的快照一定包含它)
+        self.app.get_download_manager().mark_queue_dirty();
     }
 
     pub fn emit_download_task_update_event(&self) {

@@ -222,6 +222,7 @@ const zhTW: typeof zhCN = {
     completed: '下載完成',
     failed: '下載失敗',
     sleeping: '將在{seconds}秒後繼續下載',
+          resolving: '正在重新解析圖片連結 {attempt}/{max}',
   },
 
   progresses: {
@@ -246,6 +247,7 @@ const zhTW: typeof zhCN = {
     pauseAllDone: '已暫停{count}個任務',
     resumeAll: '全部恢復({count})',
     resumeAllDone: '已恢復{count}個任務',
+    restored: '已恢復{count}個上次未完成的下載任務，正在繼續下載',
     hintDrag: '左鍵拖曳進行框選，右鍵開啟選單',
     menu: {
       selectAll: '全選',
@@ -330,6 +332,7 @@ const zhTW: typeof zhCN = {
       sourceImgInterval: '同源圖片間隔',
       imgMaxRetries: '圖片自動重試次數',
       chapterMaxRetries: '章節自動重試次數',
+            chapterMaxResolves: '連結失效自動重新解析次數(0為關閉)',
       enableSourceGuard: '啟用下載保護（節拍＋熔斷＋自動降速）',
       autoSwitchApiDomain: 'JM線路失效時自動換線',
       imgConcurrencyRestart: '圖片並行數的修改需要重新啟動才能生效',

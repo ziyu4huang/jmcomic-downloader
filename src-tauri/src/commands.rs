@@ -20,6 +20,7 @@ use tracing::{instrument, Instrument};
 use walkdir::WalkDir;
 
 use crate::config::Config;
+use crate::downloader::queue_store::DownloadTasksSnapshot;
 use crate::errors::{CommandError, CommandResult};
 use crate::events::{DownloadAllFavoritesEvent, UpdateDownloadedComicsEvent};
 use crate::extensions::{AppHandleExt, EyreReportToMessage, WalkDirEntryExt};
@@ -1005,6 +1006,28 @@ pub fn retry_failed_download_tasks(app: AppHandle) -> CommandResult<usize> {
     let download_manager = app.get_download_manager();
     let resumed = download_manager.retry_failed_download_tasks();
     tracing::info!("批量恢复了{resumed}个失败的下载任务");
+    Ok(resumed)
+}
+
+/// 获取当前未完成下载任务的快照。启动时前端用它恢复进度列表
+/// (后端恢复的队列不发`TaskCreate`事件，只能从快照进入界面)
+#[tauri::command(async)]
+#[specta::specta]
+#[instrument(level = "error", skip_all)]
+pub fn get_download_tasks(app: AppHandle) -> CommandResult<DownloadTasksSnapshot> {
+    Ok(app.get_download_manager().download_tasks_snapshot())
+}
+
+/// 让"上次崩溃时正在下载"的任务继续(转回排队)，返回恢复的任务数。
+/// 前端就绪后调用；登录失败也会调用(漫画源任务不依赖JM登录)
+#[tauri::command(async)]
+#[specta::specta]
+#[instrument(level = "error", skip_all)]
+pub fn resume_restored_download_tasks(app: AppHandle) -> CommandResult<usize> {
+    let resumed = app.get_download_manager().resume_restored_download_tasks();
+    if resumed > 0 {
+        tracing::info!("继续上次中断的下载: 恢复了{resumed}个任务");
+    }
     Ok(resumed)
 }
 

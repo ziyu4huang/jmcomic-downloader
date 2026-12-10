@@ -222,6 +222,7 @@ const en: typeof zhCN = {
     completed: 'Completed',
     failed: 'Failed',
     sleeping: 'Resuming in {seconds}s',
+          resolving: 'Re-resolving image links {attempt}/{max}',
   },
 
   progresses: {
@@ -246,6 +247,7 @@ const en: typeof zhCN = {
     pauseAllDone: 'Paused {count} tasks',
     resumeAll: 'Resume all ({count})',
     resumeAllDone: 'Resumed {count} tasks',
+    restored: 'Restored {count} unfinished download tasks, resuming download',
     hintDrag: 'Drag to box-select, right button for menu',
     menu: {
       selectAll: 'Select all',
@@ -330,6 +332,7 @@ const en: typeof zhCN = {
       sourceImgInterval: 'Per-source image interval',
       imgMaxRetries: 'Image auto-retries',
       chapterMaxRetries: 'Chapter auto-retries',
+            chapterMaxResolves: 'Auto re-resolve attempts for expired links (0 disables)',
       enableSourceGuard: 'Download protection (pacing + breaker + slow-down)',
       autoSwitchApiDomain: 'Auto-switch JM line when it dies',
       imgConcurrencyRestart: 'Image concurrency changes require a restart',
