@@ -486,6 +486,8 @@ const zhCN = {
     taskFailed: '创建《{name}》 {chapter} 的下载任务失败: {reason}',
     searchSuccess: '搜索成功: {count}条结果，耗时{ms}毫秒',
     authorSearchSuccess: '按作者搜索成功: {count}条结果，耗时{ms}毫秒',
+    listDefsLoaded: '漫画源`{id}`清单定义载入成功: {count}个清单，耗时{ms}毫秒',
+    listDefsCached: '漫画源`{id}`清单定义走缓存: {count}个清单',
   },
 
   reader: {

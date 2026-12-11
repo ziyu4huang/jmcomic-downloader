@@ -443,6 +443,9 @@ export const useSourceStore = defineStore('sourceStore', () => {
   async function loadListDefs(source: Source): Promise<SourceListDef[]> {
     const cached = listDefs.value.get(source.script)
     if (cached !== undefined) {
+      // 缓存命中也留痕：自动化(冒烟测试)靠这条日志确定「清单定义已就绪」，
+      // 慢源的网络载入晚到完成时同样有`清单定义载入成功`一条，两条都带源ID便于过滤
+      logSource(source.id, 'info', t('sourceStore.listDefsCached', { id: source.id, count: cached.length }))
       return cached
     }
     const outcome = await run(source, (input) => extractorHost.listDefs(input))
@@ -451,6 +454,7 @@ export const useSourceStore = defineStore('sourceStore', () => {
       return []
     }
     listDefs.value.set(source.script, outcome.data)
+    logSource(source.id, 'info', t('sourceStore.listDefsLoaded', { id: source.id, count: outcome.data.length, ms: outcome.elapsedMs }))
     return outcome.data
   }
 

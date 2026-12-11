@@ -489,6 +489,8 @@ const en: typeof zhCN = {
     taskFailed: 'Failed to create download task for 《{name}》 {chapter}: {reason}',
     searchSuccess: 'Search ok: {count} results, took {ms}ms',
     authorSearchSuccess: 'Author search ok: {count} results, took {ms}ms',
+    listDefsLoaded: 'List defs of source `{id}` loaded: {count} lists, took {ms}ms',
+    listDefsCached: 'List defs of source `{id}` served from cache: {count} lists',
   },
 
   reader: {

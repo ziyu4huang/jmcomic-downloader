@@ -488,6 +488,8 @@ const zhTW: typeof zhCN = {
     taskFailed: '建立《{name}》 {chapter} 的下載任務失敗: {reason}',
     searchSuccess: '搜尋成功: {count}條結果，耗時{ms}毫秒',
     authorSearchSuccess: '按作者搜尋成功: {count}條結果，耗時{ms}毫秒',
+    listDefsLoaded: '漫畫源`{id}`清單定義載入成功: {count}個清單，耗時{ms}毫秒',
+    listDefsCached: '漫畫源`{id}`清單定義走快取: {count}個清單',
   },
 
   reader: {
