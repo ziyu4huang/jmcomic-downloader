@@ -291,6 +291,7 @@ const zhCN = {
     openConfigDir: '打开配置目录',
     general: {
       language: '语言',
+      uiScale: '界面缩放',
     },
     download: {
       format: '下载格式',
@@ -420,6 +421,13 @@ const zhCN = {
     manage: '漫画源管理',
     latest: '最新',
     metaError: 'extractor加载失败: {error}',
+    account: {
+      toggle: '账号设置',
+      save: '保存',
+      saved: '已保存设置',
+      noSettings: '这个漫画源没有可设置的项',
+      hint: '填好账号后点「保存」即可生效(例如Komiic填邮箱密码解除每日图片配额)',
+    },
     emptyNoEnabled: '没有已启用的漫画源，请在`漫画源管理`里启用或添加一个',
     card: {
       favorited: '已收藏',

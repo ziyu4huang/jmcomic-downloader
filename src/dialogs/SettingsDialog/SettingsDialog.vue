@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { commands } from '../../bindings.ts'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { path } from '@tauri-apps/api'
 import { appDataDir } from '@tauri-apps/api/path'
-import { useStore } from '../../store.ts'
+import { useStore, UI_SCALES } from '../../store.ts'
 import { useI18n } from 'vue-i18n'
 import { currentLocale, LOCALE_OPTIONS, setLocale } from '../../i18n/index.ts'
 import type { AppLocale } from '../../i18n/index.ts'
@@ -25,6 +25,17 @@ registerAgentDialog('settings', showing)
 const currentTabName = ref<string>('download_settings')
 
 const selectedLocale = ref<AppLocale>(currentLocale())
+
+// 界面缩放选项(百分比文案↔数值)，值列表与store保持一致
+const UI_SCALE_OPTIONS = UI_SCALES.map((scale) => ({
+  label: `${Math.round(scale * 100)}%`,
+  value: scale,
+}))
+const selectedUiScale = computed<number>(() => store.uiScale)
+
+function onUiScaleChange(scale: number) {
+  store.uiScale = scale
+}
 
 function onLocaleChange(locale: AppLocale) {
   selectedLocale.value = locale
@@ -57,6 +68,16 @@ async function showConfigInFileManager() {
                   size="small"
                   aria-label="Language"
                   @update:value="onLocaleChange" />
+              </n-form-item>
+              <n-form-item :label="t('settings.general.uiScale')">
+                <n-select
+                  class="w-40"
+                  :value="selectedUiScale"
+                  :options="UI_SCALE_OPTIONS"
+                  :show-checkmark="false"
+                  size="small"
+                  aria-label="UI scale"
+                  @update:value="onUiScaleChange" />
               </n-form-item>
             </n-form>
           </n-tab-pane>

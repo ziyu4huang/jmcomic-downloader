@@ -5,6 +5,7 @@ import { NButton, NEmpty, NIcon, NInputGroup, NSelect, useMessage } from 'naive-
 import { PhClockClockwise, PhGearSix, PhMagnifyingGlass } from '@phosphor-icons/vue'
 import FloatLabelInput from '../../components/FloatLabelInput.vue'
 import SourceComicCard from './components/SourceComicCard.vue'
+import SourceAccountPanel from './components/SourceAccountPanel.vue'
 import SourceManagerDialog from '../../dialogs/SourceManagerDialog/SourceManagerDialog.vue'
 import { useSourceStore } from '../../source/sourceStore.ts'
 
@@ -23,6 +24,8 @@ const lastIsLatest = ref<boolean>(false)
 /** 搜索模式: 按关键词或按作者 */
 const searchMode = ref<'keyword' | 'author'>('keyword')
 const managerShowing = ref<boolean>(false)
+/** 当前源的账号/设置内联面板(不依赖弹窗，e-ink上弹窗渲染有兼容问题) */
+const accountShowing = ref<boolean>(false)
 
 const sourceOptions = computed(() =>
   sourceStore.enabledSources.map((source) => ({ label: source.name, value: source.id })),
@@ -147,6 +150,13 @@ function onSearchModeChange(value: string) {
           {{ t('sourcePane.manage') }}
         </n-button>
         <n-button
+          v-if="sourceStore.currentSource !== undefined"
+          size="small"
+          :type="accountShowing ? 'primary' : 'default'"
+          @click="accountShowing = !accountShowing">
+          {{ t('sourcePane.account.toggle') }}
+        </n-button>
+        <n-button
           v-if="supportsLatest"
           size="small"
           secondary
@@ -164,6 +174,13 @@ function onSearchModeChange(value: string) {
         </span>
       </div>
     </div>
+
+    <!-- 当前源的账号/设置面板: Komiic填邮箱密码解除每日配额，其他源同理 -->
+    <SourceAccountPanel
+      v-if="accountShowing && sourceStore.currentSource !== undefined"
+      class="mx-2"
+      :key="sourceStore.currentSource.id"
+      :source="sourceStore.currentSource" />
 
     <n-empty v-if="sourceOptions.length === 0" class="p-4" :description="t('sourcePane.emptyNoEnabled')" />
     <div

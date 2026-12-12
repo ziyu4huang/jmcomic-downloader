@@ -4,12 +4,24 @@ import { Comic, Config, GetFavoriteResult, GetUserProfileRespData, GetWeeklyResu
 import { ref, watch } from 'vue'
 
 const PROGRESSES_COLLAPSED_KEY = 'progresses.collapsed.v1'
+const UI_SCALE_KEY = 'ui.scale.v1'
+/** 介面縮放的合法值，与设置页的选项保持一致 */
+export const UI_SCALES = [0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2]
 
 function loadProgressesCollapsed(): boolean {
   try {
     return localStorage.getItem(PROGRESSES_COLLAPSED_KEY) === 'true'
   } catch {
     return false
+  }
+}
+
+function loadUiScale(): number {
+  try {
+    const value = Number(localStorage.getItem(UI_SCALE_KEY))
+    return UI_SCALES.includes(value) ? value : 1
+  } catch {
+    return 1
   }
 }
 
@@ -32,6 +44,8 @@ export const useStore = defineStore('store', () => {
   const downloadSpeed = ref<string>('')
   // 触屏窄屏时底部进度区可折叠成单行摘要(记住用户的选择)
   const progressesCollapsed = ref<boolean>(loadProgressesCollapsed())
+  // 界面整体缩放(CSS zoom)，e-ink大屏上放大字号与控件用(记住用户的选择)
+  const uiScale = ref<number>(loadUiScale())
 
   watch(progressesCollapsed, () => {
     try {
@@ -40,6 +54,18 @@ export const useStore = defineStore('store', () => {
       // localStorage不可用就放弃持久化，不影响使用
     }
   })
+
+  watch(uiScale, (scale) => {
+    try {
+      localStorage.setItem(UI_SCALE_KEY, String(scale))
+    } catch {
+      // localStorage不可用就放弃持久化，不影响使用
+    }
+    // 挂在html根上，teleport到body的naive-ui弹窗也一并缩放
+    document.documentElement.style.zoom = scale === 1 ? '' : String(scale)
+  })
+  // 启动时应用一次已保存的缩放(watch只在变化时触发)
+  document.documentElement.style.zoom = uiScale.value === 1 ? '' : String(uiScale.value)
 
   return {
     config,
@@ -56,5 +82,6 @@ export const useStore = defineStore('store', () => {
     comicDeleteConfirmShowing,
     downloadSpeed,
     progressesCollapsed,
+    uiScale,
   }
 })

@@ -293,6 +293,7 @@ const en: typeof zhCN = {
     openConfigDir: 'Open config folder',
     general: {
       language: 'Language',
+      uiScale: 'UI scale',
     },
     download: {
       format: 'Image format',
@@ -422,6 +423,13 @@ const en: typeof zhCN = {
     manage: 'Manage sources',
     latest: 'Latest',
     metaError: 'Failed to load extractor: {error}',
+    account: {
+      toggle: 'Account',
+      save: 'Save',
+      saved: 'Settings saved',
+      noSettings: 'This source has no configurable settings',
+      hint: 'Fill in your credentials and press Save (e.g. Komiic email+password lifts the daily image quota)',
+    },
     emptyNoEnabled: 'No enabled sources. Enable or add one in `Manage sources`',
     card: {
       favorited: 'Favorited',

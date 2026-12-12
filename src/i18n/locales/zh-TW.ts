@@ -293,6 +293,7 @@ const zhTW: typeof zhCN = {
     openConfigDir: '開啟設定檔目錄',
     general: {
       language: '語言',
+      uiScale: '介面縮放',
     },
     download: {
       format: '下載格式',
@@ -422,6 +423,13 @@ const zhTW: typeof zhCN = {
     manage: '漫畫源管理',
     latest: '最新',
     metaError: 'extractor載入失敗: {error}',
+    account: {
+      toggle: '帳號設定',
+      save: '儲存',
+      saved: '已儲存設定',
+      noSettings: '這個漫畫源沒有可設定的項目',
+      hint: '填好帳號後點「儲存」即可生效(例如Komiic填郵箱密碼解除每日圖片配額)',
+    },
     emptyNoEnabled: '沒有已啟用的漫畫源，請在`漫畫源管理`裡啟用或新增一個',
     card: {
       favorited: '已收藏',

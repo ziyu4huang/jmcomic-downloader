@@ -71,4 +71,23 @@ const themeOverrides: GlobalThemeOverrides = {
     min-height: 44px;
   }
 }
+
+/* 分页内容约束在分页容器内滚动，防止长列表溢出分页高度、
+   被下方进度区盖住(BOOX窄屏上列表尾项与浮动按钮重叠的根因)。
+   n-tabs默认是普通block布局，pane-wrapper高度不约束，长内容直接溢出 */
+.n-tabs {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.n-tabs .n-tabs-pane-wrapper {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.n-tabs .n-tab-pane {
+  height: 100%;
+}
 </style>
