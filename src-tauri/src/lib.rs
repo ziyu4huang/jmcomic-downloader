@@ -123,7 +123,9 @@ pub fn run() {
             ResolveChapterRequest,
         ]);
 
-    #[cfg(debug_assertions)]
+    // bindings导出限定桌面：Android文件系统只读，debug跑到这里会panic导致启动即崩
+    // (Android上以桌面开发时生成的bindings为准)
+    #[cfg(all(debug_assertions, desktop))]
     builder
         .export(
             specta_typescript::Typescript::default()
@@ -134,18 +136,24 @@ pub fn run() {
         )
         .expect("Failed to export typescript bindings");
 
-    tauri::Builder::default()
-        // 必须最先注册：保证只有一个实例占用本地API端口与下载目录，重复启动时聚焦已有窗口
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.set_focus();
-            }
-        }))
+    let mut tauri_builder = tauri::Builder::default();
+    // 单实例与窗口状态是桌面专属，Android/iOS上不注册
+    #[cfg(desktop)]
+    {
+        tauri_builder = tauri_builder
+            // 必须最先注册：保证只有一个实例占用本地API端口与下载目录，重复启动时聚焦已有窗口
+            .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.unminimize();
+                    let _ = window.set_focus();
+                }
+            }))
+            // 记住窗口大小与位置：重启回到上次的状态，不再固定1280×760从头来
+            .plugin(tauri_plugin_window_state::Builder::default().build());
+    }
+    tauri_builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        // 记住窗口大小与位置：重启回到上次的状态，不再固定1280×760从头来
-        .plugin(tauri_plugin_window_state::Builder::default().build())
         // 阅读器的`reader://`协议：按会话token给前端提供页面图片与PDF整档
         .register_asynchronous_uri_scheme_protocol("reader", reader::reader_protocol_handler())
         .invoke_handler(builder.invoke_handler())

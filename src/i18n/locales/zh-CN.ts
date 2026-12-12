@@ -91,6 +91,7 @@ const zhCN = {
     category: '分类：{category} {categorySub}',
     downloadAll: '一键下载所有章节',
     openComic: '打开漫画：{title}',
+    downloaded: '已在本地库存',
   },
 
   downloaded: {
@@ -106,6 +107,7 @@ const zhCN = {
     exportCbz: '导出cbz',
     exportPdf: '导出pdf',
     hintDrag: '左键拖动进行框选，右键打开菜单',
+    hintDragTouch: '拖动进行框选',
     hintButtons: '右边的按钮作用于勾选项',
     stats: '共 {comics} 部漫画，已下载 {progress} 话',
     chapterProgress: '已下载 {done}/{total} 话',
@@ -153,6 +155,9 @@ const zhCN = {
     check: '检查',
     refresh: '刷新',
     downloadChecked: '下载勾选章节',
+    readChapter: '阅读此话',
+    abnormalMark: '非正常章节(番外/公告等)',
+    selectedCount: '已选 {count} 章',
     pageOf: '第{page}页/共{total}页',
     sort: {
       label: '章节排序',
@@ -232,6 +237,13 @@ const zhCN = {
       export: '导出进度',
     },
     hintDblclick: '左键拖动进行框选，右键打开菜单，双击暂停/继续',
+    hintDblclickTouch: '拖动框选，双击暂停/继续',
+    summary: {
+      none: '无进行中任务',
+      active: '{count} 个任务 · {done}/{total} 张',
+      expand: '展开下载进度',
+      collapse: '收起下载进度',
+    },
     health: {
       open: '冷却保护中',
       halfOpen: '试水探测中',
@@ -247,6 +259,7 @@ const zhCN = {
     resumeAllDone: '已恢复{count}个任务',
     restored: '已恢复{count}个上次未完成的下载任务，正在继续下载',
     hintDrag: '左键拖动进行框选，右键打开菜单',
+    hintDragTouch: '拖动进行框选',
     menu: {
       selectAll: '全选',
       resume: '继续',

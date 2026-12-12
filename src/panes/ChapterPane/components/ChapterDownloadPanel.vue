@@ -5,12 +5,12 @@ import { useI18n } from 'vue-i18n'
 import { ChapterInfo, commands, ComicCheckReport, DownloadTaskState } from '../../../bindings.ts'
 import type { Comic } from '../../../bindings.ts'
 import { useStore } from '../../../store.ts'
-import { DropdownOption, NButton, NCheckbox, NDropdown, NEmpty, NRadioButton, NRadioGroup, NSelect, useMessage } from 'naive-ui'
+import { DropdownOption, NButton, NCheckbox, NDropdown, NEmpty, NIcon, NRadioButton, NRadioGroup, NSelect, useMessage } from 'naive-ui'
 import type { SelectOption } from 'naive-ui'
-import { PhBroom, PhMagnifyingGlass, PhWrench } from '@phosphor-icons/vue'
-import { NIcon } from 'naive-ui'
+import { PhAsterisk, PhBookOpen, PhBroom, PhCheckCircle, PhDownloadSimple, PhMagnifyingGlass, PhWrench } from '@phosphor-icons/vue'
 import { ChapterPaneMode } from '../ChapterPane.vue'
 import { useSourceStore } from '../../../source/sourceStore.ts'
+import { useReaderStore } from '../../../reader/readerStore.ts'
 import { CHAPTER_SORT_MODES, isNormalChapterTitle, useChapterOrdering } from '../chapterOrdering.ts'
 
 type State = DownloadTaskState | 'Idle'
@@ -20,6 +20,8 @@ const { t } = useI18n()
 const store = useStore()
 
 const sourceStore = useSourceStore()
+
+const readerStore = useReaderStore()
 
 const message = useMessage()
 
@@ -398,8 +400,30 @@ function isChapterSelectable(chapter: ChapterInfo) {
   return !isDownloadingChapter(chapter) && !isDownloadedChapter(chapter)
 }
 
-const ChapterCheckbox = defineComponent({
-  name: 'ChapterCheckbox',
+/** 在阅读器里直接读这一话(只有已下载的章节行会渲染成阅读按钮) */
+async function readChapter(chapter: ChapterInfo) {
+  if (store.pickedComic === undefined) {
+    return
+  }
+  const error = await readerStore.openComicAtChapter(store.pickedComic, chapter.chapterId)
+  if (error !== undefined) {
+    message.error(error)
+  }
+}
+
+/** 下载中行的进度文案(排队/百分比)，没有任务记录时留空 */
+function downloadIndicator(chapter: ChapterInfo): string {
+  return store.progresses.get(chapter.chapterId)?.indicator ?? ''
+}
+
+/**
+ * 章节行按状态分三种形态，状态只用图标+文字表达，不靠置灰(电子纸上灰阶难以分辨):
+ * - 未下载: 放大的勾选框，整行可勾选
+ * - 已下载: 阅读按钮(整行点击直接读这一话)，行首绿色实心圆勾
+ * - 下载中: 不可交互，行首下载图标+实时进度文案
+ */
+const ChapterRow = defineComponent({
+  name: 'ChapterRow',
   props: {
     chapter: {
       type: Object as PropType<ChapterInfo>,
@@ -407,37 +431,83 @@ const ChapterCheckbox = defineComponent({
     },
   },
   setup(props) {
-    return () => (
-      <NCheckbox
-        data-key={props.chapter.chapterId}
-        class={[
-          'hover:bg-gray-200!',
-          {
-            selectable: isChapterSelectable(props.chapter),
-            selected: selectedIds.value.has(props.chapter.chapterId),
-            downloaded: isDownloadedChapter(props.chapter),
-            downloading: !isDownloadedChapter(props.chapter) && isDownloadingChapter(props.chapter),
-            abnormal: !isNormalChapterTitle(props.chapter.chapterTitle),
-          },
-        ]}
-        checked={checkedIds.value.has(props.chapter.chapterId)}
-        onUpdate:checked={(checked: boolean) => {
-          if (checked) {
-            checkedIds.value.add(props.chapter.chapterId)
-          } else {
-            checkedIds.value.delete(props.chapter.chapterId)
-          }
-        }}
-        label={props.chapter.chapterTitle}
-        disabled={!isChapterSelectable(props.chapter)}
-      />
-    )
+    const abnormal = !isNormalChapterTitle(props.chapter.chapterTitle)
+
+    return () => {
+      const abnormalIcon = abnormal ? (
+        <span title={t('chapter.abnormalMark')} class="flex-shrink-0 flex">
+          <NIcon size={16} class="text-orange">
+            <PhAsterisk weight="bold" />
+          </NIcon>
+        </span>
+      ) : null
+
+      if (isDownloadedChapter(props.chapter)) {
+        return (
+          <button
+            type="button"
+            data-key={props.chapter.chapterId}
+            class="chapter-row chapter-read-btn downloaded"
+            aria-label={`${t('chapter.readChapter')}: ${props.chapter.chapterTitle}`}
+            onClick={() => readChapter(props.chapter)}
+          >
+            <NIcon size={20} class="text-green flex-shrink-0">
+              <PhCheckCircle weight="fill" />
+            </NIcon>
+            <span class="truncate">{props.chapter.chapterTitle}</span>
+            {abnormalIcon}
+            <NIcon size={18} class="text-green flex-shrink-0 ml-auto">
+              <PhBookOpen weight="regular" />
+            </NIcon>
+          </button>
+        )
+      }
+
+      if (isDownloadingChapter(props.chapter)) {
+        return (
+          <div data-key={props.chapter.chapterId} class="chapter-row downloading">
+            <NIcon size={20} class="text-blue flex-shrink-0">
+              <PhDownloadSimple weight="bold" />
+            </NIcon>
+            <span class="truncate">{props.chapter.chapterTitle}</span>
+            {abnormalIcon}
+            <span class="text-xs text-blue whitespace-nowrap flex-shrink-0 ml-auto">
+              {downloadIndicator(props.chapter)}
+            </span>
+          </div>
+        )
+      }
+
+      return (
+        <NCheckbox
+          data-key={props.chapter.chapterId}
+          class={[
+            'chapter-row chapter-check',
+            {
+              selectable: true,
+              selected: selectedIds.value.has(props.chapter.chapterId),
+              abnormal,
+            },
+          ]}
+          checked={checkedIds.value.has(props.chapter.chapterId)}
+          onUpdate:checked={(checked: boolean) => {
+            if (checked) {
+              checkedIds.value.add(props.chapter.chapterId)
+            } else {
+              checkedIds.value.delete(props.chapter.chapterId)
+            }
+          }}
+          label={props.chapter.chapterTitle}
+        />
+      )
+    }
   },
 })
 </script>
 
 <template>
   <div v-if="store.pickedComic !== undefined" class="flex-1 flex flex-col overflow-auto">
+    <!-- 第一行: 面板切换与常用动作 -->
     <div class="flex items-center flex-wrap select-none pt-2 gap-1 px-2">
       <n-radio-group v-model:value="chapterPaneMode" size="small">
         <n-radio-button value="download">{{ t('chapter.mode.download') }}</n-radio-button>
@@ -451,7 +521,13 @@ const ChapterCheckbox = defineComponent({
         </template>
         {{ t('chapter.check') }}
       </n-button>
-      <!-- 排序与过滤: 下载顺序跟列表一致 -->
+      <span v-if="chapterPageCount > 1" class="text-sm text-gray select-none ml-auto">
+        {{ t('chapter.pageOf', { page: chapterPage, total: chapterPageCount }) }}
+      </span>
+      <n-button class="ml-auto" size="small" @click="props.reload">{{ t('chapter.refresh') }}</n-button>
+    </div>
+    <!-- 第二行: 排序与过滤(下载顺序跟列表一致)，分行避免窄屏挤在一起 -->
+    <div class="flex items-center flex-wrap select-none pt-1 gap-1 px-2">
       <n-select
         v-model:value="sortMode"
         class="w-32!"
@@ -461,14 +537,6 @@ const ChapterCheckbox = defineComponent({
       <n-checkbox v-model:checked="filterAbnormal" size="small" class="select-none">
         {{ t('chapter.filterNormal') }}
       </n-checkbox>
-      <span v-if="abnormalCount > 0" class="text-xs text-gray select-none">
-        {{
-          filterAbnormal && filterReliable
-            ? t('chapter.abnormalHidden', { count: abnormalCount })
-            : t('chapter.abnormalShown', { count: abnormalCount })
-        }}
-      </span>
-      <span v-if="!filterReliable" class="text-xs text-gray select-none">{{ t('chapter.sortRuleUnclear') }}</span>
       <!-- 类型切换: 单行本(第N卷)与连载话(第N話)混排的漫画才显示 -->
       <n-radio-group
         v-if="volumeCount > 0"
@@ -479,13 +547,14 @@ const ChapterCheckbox = defineComponent({
         <n-radio-button value="episode">{{ t('chapter.type.episode') }}({{ episodeCount }})</n-radio-button>
         <n-radio-button value="volume">{{ t('chapter.type.volume') }}({{ volumeCount }})</n-radio-button>
       </n-radio-group>
-      <span v-if="chapterPageCount > 1" class="text-sm text-gray select-none">
-        {{ t('chapter.pageOf', { page: chapterPage, total: chapterPageCount }) }}
+      <span v-if="abnormalCount > 0" class="text-xs text-gray select-none">
+        {{
+          filterAbnormal && filterReliable
+            ? t('chapter.abnormalHidden', { count: abnormalCount })
+            : t('chapter.abnormalShown', { count: abnormalCount })
+        }}
       </span>
-      <n-button class="ml-auto" size="small" @click="props.reload">{{ t('chapter.refresh') }}</n-button>
-      <n-button size="small" type="primary" :loading="resolving" @click="downloadCheckedChapters">
-        {{ t('chapter.downloadChecked') }}
-      </n-button>
+      <span v-if="!filterReliable" class="text-xs text-gray select-none">{{ t('chapter.sortRuleUnclear') }}</span>
     </div>
 
     <!-- 检查结果 -->
@@ -541,8 +610,8 @@ const ChapterCheckbox = defineComponent({
       @contextmenu="showDropdown">
       <!-- 类型过滤后没有章节时给个说明，避免看起来像加载失败 -->
       <n-empty v-if="pagedChapters.length === 0" class="mt-8" :description="t('chapter.typeEmpty')" />
-      <div v-else class="grid grid-cols-3 gap-1.5 w-full">
-        <ChapterCheckbox v-for="chapter in pagedChapters" :key="chapter.chapterId" :chapter="chapter" />
+      <div v-else class="grid grid-cols-1 min-[768px]:grid-cols-2 min-[1500px]:grid-cols-3 gap-2 w-full">
+        <ChapterRow v-for="chapter in pagedChapters" :key="chapter.chapterId" :chapter="chapter" />
       </div>
     </div>
 
@@ -551,6 +620,14 @@ const ChapterCheckbox = defineComponent({
       <n-button size="small" :disabled="chapterPage <= 1" @click="chapterPage -= 1">{{ t('common.prevPage') }}</n-button>
       <span class="text-sm text-gray select-none">{{ chapterPage }} / {{ chapterPageCount }}</span>
       <n-button size="small" :disabled="chapterPage >= chapterPageCount" @click="chapterPage += 1">{{ t('common.nextPage') }}</n-button>
+    </div>
+
+    <!-- 底部固定下载栏: 选了章节才出现，触屏上是大目标不跟工具栏挤在一起 -->
+    <div v-if="checkedIds.size > 0" class="sticky bottom-0 box-border flex items-center gap-3 px-3 py-2 bg-white border-t border-solid border-gray-2 select-none">
+      <span class="text-sm whitespace-nowrap">{{ t('chapter.selectedCount', { count: checkedIds.size }) }}</span>
+      <n-button class="flex-1" type="primary" :loading="resolving" @click="downloadCheckedChapters">
+        {{ t('chapter.downloadChecked') }}
+      </n-button>
     </div>
 
     <n-dropdown
@@ -569,28 +646,67 @@ const ChapterCheckbox = defineComponent({
   @apply select-none overflow-auto;
 }
 
-.chapter-download-pane-selection-container .selected {
-  @apply bg-[rgb(204,232,255)] !important;
-}
-
-.chapter-download-pane-selection-container .downloaded {
-  @apply bg-[rgba(24,160,88,0.16)];
-}
-
-.chapter-download-pane-selection-container .downloading {
-  @apply bg-[rgba(114,46,209,0.16)];
-}
-
-/* 非正常章节(番外/公告等，抓不到编号或命中关键词)，全显调试时用来区分 */
-.chapter-download-pane-selection-container .abnormal {
-  @apply opacity-55;
-}
-
 :deep(.n-checkbox__label) {
   @apply overflow-hidden whitespace-nowrap text-ellipsis;
 }
 
+/* 勾选型章节行: label撑满整行，点文字即可勾选 */
+:deep(.chapter-check.n-checkbox) {
+  @apply w-full;
+}
+
 :global(.selection-area) {
   @apply bg-[rgba(46,115,252,0.5)];
+}
+</style>
+
+<!-- 章节行由JSX渲染函数创建，拿不到scoped属性，样式用容器class限定范围 -->
+<style>
+.chapter-download-pane-selection-container .selected {
+  background-color: rgb(204, 232, 255) !important;
+}
+
+/* 章节行: 触屏(e-ink)上加大到44px保证好点，桌面紧凑 */
+.chapter-download-pane-selection-container .chapter-row {
+  display: flex;
+  align-items: center;
+  column-gap: 0.5rem;
+  min-height: 2rem;
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 0.25rem;
+  padding: 0 0.5rem;
+}
+
+@media (pointer: coarse) {
+  .chapter-download-pane-selection-container .chapter-row {
+    min-height: 2.75rem;
+  }
+}
+
+/* 框选选中的高亮 */
+.chapter-download-pane-selection-container .chapter-row.selected {
+  background-color: rgb(204, 232, 255) !important;
+}
+
+/* 已下载行是阅读按钮: 绿色圆勾指示，不用置灰 */
+.chapter-download-pane-selection-container .chapter-read-btn {
+  background: transparent;
+  border: 0;
+  padding: 0 0.5rem;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  background-color: rgba(24, 160, 88, 0.12);
+}
+
+.chapter-download-pane-selection-container .chapter-read-btn:active {
+  background-color: rgba(24, 160, 88, 0.28);
+}
+
+/* 下载中行: 蓝色下载图标+实时进度文案，不可交互 */
+.chapter-download-pane-selection-container .chapter-row.downloading {
+  background-color: rgba(46, 115, 252, 0.12);
 }
 </style>

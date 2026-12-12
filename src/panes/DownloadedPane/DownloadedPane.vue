@@ -2,6 +2,7 @@
 import { Comic, commands } from '../../bindings.ts'
 import { computed, nextTick, ref, watch, watchEffect, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { hintKey, isCoarsePointer } from '../../pointer.ts'
 import DownloadedComicCard from './components/DownloadedComicCard.vue'
 import { open } from '@tauri-apps/plugin-dialog'
 import { PhFolderOpen } from '@phosphor-icons/vue'
@@ -320,8 +321,8 @@ function useDropdown() {
       <n-button type="primary" size="small" @click="exportPdf">{{ t('downloaded.exportPdf') }}</n-button>
     </div>
     <div class="flex gap-2 items-center px-2 select-none">
-      <div class="animate-pulse text-sm text-red flex flex-col">
-        <div>{{ t('downloaded.hintDrag') }}</div>
+      <div class="text-sm text-red flex flex-col" :class="{ 'animate-pulse': !isCoarsePointer() }">
+        <div>{{ t(hintKey('downloaded.hintDrag')) }}</div>
         <div>{{ t('downloaded.hintButtons') }}</div>
       </div>
     </div>

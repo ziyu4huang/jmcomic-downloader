@@ -28,13 +28,11 @@ yaserde = { version = "0.12.0", features = ["yaserde_derive"] }
 axum = { version = "0.8" }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
-tauri-plugin-single-instance = "2"
 
 specta = { version = "2.0.0-rc", features = ["serde_json"] }
 tauri-specta = { version = "2.0.0-rc", features = ["derive", "typescript"] }
 specta-typescript = { version = "0.0.7" }
 
-reqwest = { version = "0.12.15", features = ["json", "cookies"] }
 reqwest-retry = { version = "0.6.1" }
 reqwest-middleware = { version = "0.3.3 " }
 
@@ -61,10 +59,23 @@ strfmt = { version = "0.2.4" }
 walkdir = { version = "2.5.0" }
 indexmap = { version = "2.10.0" }
 encoding_rs = { version = "0.8" }
-# 记住窗口大小与位置
-tauri-plugin-window-state = "2"
 # 直接依赖只为把wry钉在与tauri本体匹配的版本(2026-12: wry 0.53的trait与tauri-runtime-wry不兼容，编译失败)
 wry = "0.51.2"
+
+# 仅桌面版：单实例与窗口状态在Android/iOS上不存在
+# (依赖解析只认target_os等标准cfg；cfg(desktop)是tauri-build注入的编译期cfg，cargo不认)
+[target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dependencies]
+tauri-plugin-single-instance = "2"
+# 记住窗口大小与位置
+tauri-plugin-window-state = "2"
+
+# reqwest按平台拆TLS后端：Android用rustls(系统原生TLS会拉openssl-sys，在android上编不过)；桌面维持native-tls不动
+# (放在所有无条件依赖之后，target段落会吞掉其后的所有依赖)
+[target.'cfg(not(target_os = "android"))'.dependencies]
+reqwest = { version = "0.12.15", features = ["json", "cookies"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+reqwest = { version = "0.12.15", default-features = false, features = ["json", "cookies", "rustls-tls"] }
 
 [dev-dependencies]
 sha2 = { version = "0.10" }

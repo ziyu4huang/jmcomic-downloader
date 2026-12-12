@@ -2,6 +2,7 @@
 import { ProgressData } from '../../../types.ts'
 import { ref, watchEffect, computed, nextTick, useTemplateRef, defineComponent, PropType, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { hintKey } from '../../../pointer.ts'
 import { PartialSelectionOptions, SelectionArea, SelectionEvent } from '@viselect/vue'
 import { commands } from '../../../bindings.ts'
 import type { SourceHealthSnapshot } from '../../../bindings.ts'
@@ -354,7 +355,7 @@ const UncompletedProgress = defineComponent({
       <n-button v-if="failedCount > 0" class="ml-auto" size="tiny" type="warning" secondary @click="retryFailed">
         {{ t('progresses.retryFailed', { count: failedCount }) }}
       </n-button>
-      <span v-if="failedCount === 0" class="ml-auto select-none">{{ t('progresses.hintDblclick') }}</span>
+      <span v-if="failedCount === 0" class="ml-auto select-none">{{ t(hintKey('progresses.hintDblclick')) }}</span>
       <!-- 全局暂停/恢复: 不用框选就能一键暂停或恢复整个队列 -->
       <n-button v-if="pausedCount > 0" size="tiny" type="info" secondary @click="resumeAll">
         {{ t('progresses.resumeAll', { count: pausedCount }) }}

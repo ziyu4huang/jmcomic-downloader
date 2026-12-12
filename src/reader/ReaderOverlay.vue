@@ -18,6 +18,7 @@ import {
 import { open as openFileDialog } from '@tauri-apps/plugin-dialog'
 import { useReaderStore, ZOOM_STEP, type ReaderDirection, type ReaderSpreadMode, type ReaderViewMode } from './readerStore.ts'
 import { spreadDisplay, type Spread } from './spread.ts'
+import { isCoarsePointer } from '../pointer.ts'
 import PageImg from './PageImg.vue'
 import ContinuousView from './ContinuousView.vue'
 import { registerAgentDialog } from '../agent/dialogRegistry.ts'
@@ -348,6 +349,11 @@ function showControls(): void {
 }
 
 function onOverlayMouseMove(): void {
+  // 触屏的tap/滑动会合成mousemove(WebView默认行为)，会把工具栏误弹出来；
+  // 触屏设备上工具栏只靠中带点击切换，忽略mousemove(桌面鼠标不受影响)
+  if (isCoarsePointer()) {
+    return
+  }
   showControls()
 }
 
@@ -447,15 +453,19 @@ function toggleFullscreen(): void {
 const AREA_FLIP_BAND_RATIO = 0.22
 /** 指针位移超过这个值算拖拽平移，不算点击翻页 */
 const DRAG_THRESHOLD = 5
+/** 滑动翻页(触屏主要手势)：水平位移超过此值、够水平、够快才算滑动 */
+const SWIPE_MIN_DIST = 56
+const SWIPE_MAX_DRIFT_RATIO = 0.35
+const SWIPE_MAX_MS = 650
 
-let dragStart: { x: number; y: number; panX: number; panY: number } | null = null
+let dragStart: { x: number; y: number; panX: number; panY: number; t: number } | null = null
 let dragging = false
 
 function onAreaPointerDown(event: PointerEvent): void {
   if (event.button !== 0) {
     return
   }
-  dragStart = { x: event.clientX, y: event.clientY, panX: panX.value, panY: panY.value }
+  dragStart = { x: event.clientX, y: event.clientY, panX: panX.value, panY: panY.value, t: event.timeStamp }
   dragging = false
   // 捕获指针：拖到书区外松手也能收到pointerup
   ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
@@ -476,20 +486,56 @@ function onAreaPointerMove(event: PointerEvent): void {
   clampPan()
 }
 
-function onAreaPointerUp(event: PointerEvent): void {
-  const wasDrag = dragging
+/** WebView把手势交给滚动等系统行为时会发pointercancel，必须清状态否则后续pointerup误判 */
+function onAreaPointerCancel(): void {
   dragStart = null
   dragging = false
-  if (wasDrag) {
+}
+
+function onAreaPointerUp(event: PointerEvent): void {
+  const start = dragStart
+  dragStart = null
+  dragging = false
+  if (start === null) {
     return
   }
   const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
   const ratio = (event.clientX - rect.left) / Math.max(rect.width, 1)
+  // 滑动翻页：未缩放时快速水平滑动手势翻页(手指往下一页所在方向拨)
+  const dx = event.clientX - start.x
+  const dy = event.clientY - start.y
+  const dt = event.timeStamp - start.t
+  const isSwipe =
+    store.zoom <= 1 &&
+    Math.abs(dx) >= SWIPE_MIN_DIST &&
+    Math.abs(dy) <= Math.abs(dx) * SWIPE_MAX_DRIFT_RATIO &&
+    dt <= SWIPE_MAX_MS
+  if (isSwipe) {
+    // rtl(日漫)下一页在左侧：往左拨=下一页；ltr相反
+    const swipedLeft = dx < 0
+    if (swipedLeft) {
+      direction.value === 'rtl' ? next() : prev()
+    } else {
+      direction.value === 'ltr' ? next() : prev()
+    }
+    return
+  }
+  if (dragging) {
+    // 拖拽平移(缩放状态)不算点击
+    return
+  }
   if (ratio < AREA_FLIP_BAND_RATIO) {
     // 左侧条带：日漫是下一页，欧美是上一页
     direction.value === 'rtl' ? next() : prev()
   } else if (ratio > 1 - AREA_FLIP_BAND_RATIO) {
     direction.value === 'ltr' ? next() : prev()
+  } else {
+    // 中带点击：切换工具栏(触屏没有mousemove，工具栏自动隐藏后必须能点出来)
+    if (controlsVisible.value) {
+      controlsVisible.value = false
+    } else {
+      showControls()
+    }
   }
 }
 
@@ -541,6 +587,15 @@ function onKeydown(event: KeyboardEvent): void {
     case ' ':
       event.preventDefault()
       event.shiftKey ? prev() : next()
+      break
+    case 'PageDown':
+      // BOOX等电纸书的实体翻页键默认映射PageUp/PageDown
+      event.preventDefault()
+      next()
+      break
+    case 'PageUp':
+      event.preventDefault()
+      prev()
       break
     case '+':
     case '=':
@@ -682,10 +737,11 @@ onBeforeUnmount(() => {
         ref="areaRef"
         class="book-area"
         :class="{ 'area-idle': !controlsVisible }"
-        :style="{ paddingTop: controlsVisible ? `${toolbarHeight + 8}px` : '0px' }"
+        :style="{ paddingTop: controlsVisible ? `${toolbarHeight + 8}px` : '0px', touchAction: store.settings.mode === 'continuous' ? 'pan-y' : 'none' }"
         @pointerdown="onAreaPointerDown"
         @pointermove="onAreaPointerMove"
         @pointerup="onAreaPointerUp"
+        @pointercancel="onAreaPointerCancel"
         @wheel="onWheel"
         @dblclick="toggleFullscreen">
         <div v-if="store.errorMessage !== undefined" class="reader-center">

@@ -18,9 +18,12 @@ const { t } = useI18n()
 
 const store = useStore()
 
-const settingsDialogShowing = ref<boolean>(false)
+/** 折叠摘要列生效时父组件把整个进度区藏起来(v-show，组件保持挂载，事件监听不断) */
+defineProps<{
+  collapsed?: boolean
+}>()
 
-const downloadSpeed = ref<string>('')
+const settingsDialogShowing = ref<boolean>(false)
 
 let unListenDownloadEvent: (() => void) | undefined
 
@@ -47,7 +50,7 @@ function buildIndicator(state: DownloadTaskState, done: number, total: number): 
 async function handleDownloadEvent(payload: DownloadEvent) {
   const { event, data } = payload
   if (event === 'Speed') {
-    downloadSpeed.value = data.speed
+    store.downloadSpeed = data.speed
   } else if (event === 'Sleeping') {
     const progressData = store.progresses.get(data.chapterId)
     if (progressData !== undefined) {
@@ -217,7 +220,7 @@ async function selectDownloadDir() {
 </script>
 
 <template>
-  <div v-if="store.config !== undefined" class="flex flex-col flex-1 overflow-auto">
+  <div v-if="store.config !== undefined" v-show="!collapsed" class="flex flex-col flex-1 overflow-auto">
     <div class="flex gap-1 box-border px-2 pt-2.5">
       <n-input-group class="">
         <n-input-group-label size="small">{{ t('progresses.downloadDir') }}</n-input-group-label>
@@ -251,7 +254,7 @@ async function selectDownloadDir() {
       </n-tab-pane>
 
       <template #suffix>
-        <span class="whitespace-nowrap text-ellipsis overflow-hidden">{{ downloadSpeed }}</span>
+        <span class="whitespace-nowrap text-ellipsis overflow-hidden">{{ store.downloadSpeed }}</span>
       </template>
     </n-tabs>
     <SettingsDialog v-model:showing="settingsDialogShowing" />

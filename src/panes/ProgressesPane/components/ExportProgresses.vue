@@ -2,6 +2,7 @@
 import { commands, events } from '../../../bindings.ts'
 import { computed, defineComponent, nextTick, onMounted, onUnmounted, PropType, ref, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { hintKey, isCoarsePointer } from '../../../pointer.ts'
 import { DropdownOption, NDropdown, NIcon, NProgress } from 'naive-ui'
 import { PhChecks, PhCircleNotch, PhFolderOpen, PhTrash } from '@phosphor-icons/vue'
 import { PartialSelectionOptions, SelectionArea, SelectionEvent } from '@viselect/vue'
@@ -383,7 +384,7 @@ const ExportProgress = defineComponent({
     <SelectionArea :options="selectionOptions" @move="updateSelectedIds" @start="unselectAll" />
       <div class="flex flex-col">
         <div class="flex">
-          <span class="ml-auto animate-pulse text-red">{{ t('progresses.hintDrag') }}</span>
+          <span class="ml-auto text-red" :class="{ 'animate-pulse': !isCoarsePointer() }">{{ t(hintKey('progresses.hintDrag')) }}</span>
         </div>
 
       <ExportProgress v-for="[uuid, p] in progresses" :key="uuid" :p="p" :uuid="uuid" />

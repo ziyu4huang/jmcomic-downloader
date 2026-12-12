@@ -25,3 +25,13 @@ dist-ssr
 
 # ZCode session files
 .zcode
+
+# Android建置產物（gen/android專案本身入庫，產物不入庫）
+src-tauri/gen/android/.gradle/
+src-tauri/gen/android/.idea/
+src-tauri/gen/android/.kotlin/
+src-tauri/gen/android/build/
+src-tauri/gen/android/app/build/
+src-tauri/gen/android/buildSrc/build/
+src-tauri/gen/android/local.properties
+src-tauri/gen/android/keystore.properties

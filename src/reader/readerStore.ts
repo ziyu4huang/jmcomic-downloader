@@ -333,6 +333,25 @@ export const useReaderStore = defineStore('reader', () => {
     return undefined
   }
 
+  /** 打开漫画并直接跳到指定章节(须已下载)，章节列表里点已下载话直接读 */
+  async function openComicAtChapter(
+    comic: import('../bindings.ts').Comic,
+    chapterId: number,
+  ): Promise<string | undefined> {
+    // 排序规则要与openComic内部一致，否则跳错章节
+    const sortMode = settings.newestFirst ? 'numberDesc' : 'numberAsc'
+    const ordered = orderChapters(comic.chapterInfos, sortMode, false, 'all')
+    const error = await openComic(comic)
+    if (error !== undefined) {
+      return error
+    }
+    const index = ordered.findIndex((chapter) => chapter.chapterId === chapterId)
+    if (index >= 0) {
+      goToChapter(index)
+    }
+    return undefined
+  }
+
   /** 打开文件夹/CBZ/PDF，返回失败时的提示文案 */
   async function openPath(path: string): Promise<string | undefined> {
     currentComic.value = undefined
@@ -526,6 +545,7 @@ export const useReaderStore = defineStore('reader', () => {
     setZoom,
     startSession,
     openComic,
+    openComicAtChapter,
     openPath,
     close,
     goToPage,

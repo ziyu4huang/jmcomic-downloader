@@ -10,6 +10,9 @@ import {
   NNotificationProvider,
 } from 'naive-ui'
 
+// 触屏设备(BOOX等)加大控件触控目标；指针类型开机后不变，启动时判定一次即可
+const isTouch = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches
+
 const themeOverrides: GlobalThemeOverrides = {
   common: {
     primaryColor: '#FF7A00',
@@ -18,7 +21,8 @@ const themeOverrides: GlobalThemeOverrides = {
     primaryColorSuppl: '#FFB152',
     borderRadius: '4px',
     borderRadiusSmall: '3px',
-    heightMedium: '32px',
+    heightMedium: isTouch ? '40px' : '32px',
+    heightSmall: isTouch ? '34px' : '24px',
   },
   Button: {
     paddingSmall: '0 8px',
@@ -49,3 +53,22 @@ const themeOverrides: GlobalThemeOverrides = {
     </n-modal-provider>
   </n-config-provider>
 </template>
+
+<style>
+/* e-ink(触屏)上动画导致残影与持续重绘，粗指针设备全部瞬时化
+   (naive-ui的过渡是inline style，须用!important压掉；桌面不受此媒体查询影响) */
+@media (pointer: coarse) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0s !important;
+    animation-duration: 0s !important;
+    animation-iteration-count: 1 !important;
+  }
+
+  /* 分页标签加大到44px触控高度 */
+  .n-tabs .n-tabs-tab {
+    min-height: 44px;
+  }
+}
+</style>

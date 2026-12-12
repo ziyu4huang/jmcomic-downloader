@@ -93,6 +93,7 @@ const zhTW: typeof zhCN = {
     category: '分類：{category} {categorySub}',
     downloadAll: '一鍵下載所有章節',
     openComic: '開啟漫畫：{title}',
+    downloaded: '已在本地庫存',
   },
 
   downloaded: {
@@ -108,6 +109,7 @@ const zhTW: typeof zhCN = {
     exportCbz: '匯出cbz',
     exportPdf: '匯出pdf',
     hintDrag: '左鍵拖曳進行框選，右鍵開啟選單',
+    hintDragTouch: '拖曳進行框選',
     hintButtons: '右邊的按鈕作用於勾選項',
     stats: '共 {comics} 部漫畫，已下載 {progress} 話',
     chapterProgress: '已下載 {done}/{total} 話',
@@ -155,6 +157,9 @@ const zhTW: typeof zhCN = {
     check: '檢查',
     refresh: '重新整理',
     downloadChecked: '下載勾選章節',
+    readChapter: '閱讀此話',
+    abnormalMark: '非正常章節(番外/公告等)',
+    selectedCount: '已選 {count} 章',
     pageOf: '第{page}頁/共{total}頁',
     sort: {
       label: '章節排序',
@@ -234,6 +239,13 @@ const zhTW: typeof zhCN = {
       export: '匯出進度',
     },
     hintDblclick: '左鍵拖曳進行框選，右鍵開啟選單，雙擊暫停/繼續',
+    hintDblclickTouch: '拖曳框選，雙擊暫停/繼續',
+    summary: {
+      none: '無進行中任務',
+      active: '{count} 個任務 · {done}/{total} 張',
+      expand: '展開下載進度',
+      collapse: '收起下載進度',
+    },
     health: {
       open: '冷卻保護中',
       halfOpen: '試水探測中',
@@ -249,6 +261,7 @@ const zhTW: typeof zhCN = {
     resumeAllDone: '已恢復{count}個任務',
     restored: '已恢復{count}個上次未完成的下載任務，正在繼續下載',
     hintDrag: '左鍵拖曳進行框選，右鍵開啟選單',
+    hintDragTouch: '拖曳進行框選',
     menu: {
       selectAll: '全選',
       resume: '繼續',

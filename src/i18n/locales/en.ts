@@ -93,6 +93,7 @@ const en: typeof zhCN = {
     category: 'Category: {category} {categorySub}',
     downloadAll: 'Download all chapters',
     openComic: 'Open comic: {title}',
+    downloaded: 'In local library',
   },
 
   downloaded: {
@@ -108,6 +109,7 @@ const en: typeof zhCN = {
     exportCbz: 'Export CBZ',
     exportPdf: 'Export PDF',
     hintDrag: 'Drag with left button to box-select, right button for menu',
+    hintDragTouch: 'Drag to box-select',
     hintButtons: 'Buttons on the right apply to checked items',
     stats: '{comics} comics, {progress} chapters downloaded',
     chapterProgress: '{done}/{total} chapters downloaded',
@@ -155,6 +157,9 @@ const en: typeof zhCN = {
     check: 'Check',
     refresh: 'Refresh',
     downloadChecked: 'Download checked',
+    readChapter: 'Read this chapter',
+    abnormalMark: 'Non-standard chapter (extra/announcement)',
+    selectedCount: '{count} selected',
     pageOf: 'Page {page}/{total}',
     sort: {
       label: 'Chapter order',
@@ -234,6 +239,13 @@ const en: typeof zhCN = {
       export: 'Exports',
     },
     hintDblclick: 'Drag to box-select, right button for menu, double click to pause/resume',
+    hintDblclickTouch: 'Drag to box-select, double tap to pause/resume',
+    summary: {
+      none: 'No active downloads',
+      active: '{count} tasks · {done}/{total} pages',
+      expand: 'Show download progress',
+      collapse: 'Hide download progress',
+    },
     health: {
       open: 'cooling down',
       halfOpen: 'probing',
@@ -249,6 +261,7 @@ const en: typeof zhCN = {
     resumeAllDone: 'Resumed {count} tasks',
     restored: 'Restored {count} unfinished download tasks, resuming download',
     hintDrag: 'Drag to box-select, right button for menu',
+    hintDragTouch: 'Drag to box-select',
     menu: {
       selectAll: 'Select all',
       resume: 'Resume',

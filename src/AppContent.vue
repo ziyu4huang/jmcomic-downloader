@@ -1,5 +1,5 @@
 <script setup lang="tsx">
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { commands } from './bindings.ts'
 import { NAvatar, NButton, NIcon, NTabPane, NTabs, useMessage } from 'naive-ui'
@@ -9,7 +9,7 @@ import ChapterPane from './panes/ChapterPane/ChapterPane.vue'
 import ProgressesPane from './panes/ProgressesPane/ProgressesPane.vue'
 import FavoritePane from './panes/FavoritePane.vue'
 import AboutDialog from './dialogs/AboutDialog.vue'
-import { PhInfo, PhUser, PhClockCounterClockwise } from '@phosphor-icons/vue'
+import { PhCaretDown, PhCaretUp, PhInfo, PhUser, PhClockCounterClockwise, PhDownloadSimple } from '@phosphor-icons/vue'
 import DownloadedPane from './panes/DownloadedPane/DownloadedPane.vue'
 import { useStore } from './store.ts'
 import LogDialog from './dialogs/LogDialog.vue'
@@ -21,6 +21,7 @@ import { runSelfTest } from './source/extractorHost.ts'
 import { useSourceStore } from './source/sourceStore.ts'
 import { setupAgentBridge } from './agent/agentBridge.ts'
 import { setupResolveBridge } from './source/resolveBridge.ts'
+import { isCoarsePointer } from './pointer.ts'
 
 const { t } = useI18n()
 
@@ -33,6 +34,45 @@ const message = useMessage()
 const loginDialogShowing = ref<boolean>(false)
 const aboutDialogShowing = ref<boolean>(false)
 const logViewerShowing = ref<boolean>(false)
+
+// 窄屏(平板直向)时下半屏空间宝贵，进度区可折叠成单行摘要；宽屏左右分割不折叠
+const isNarrow = ref<boolean>(!window.matchMedia('(min-width: 1200px)').matches)
+window.matchMedia('(min-width: 1200px)').addEventListener('change', (event) => {
+  isNarrow.value = !event.matches
+})
+
+/** 能折叠=触屏且窄屏；桌面横屏保持原有左右分割布局 */
+const canCollapse = computed<boolean>(() => isCoarsePointer() && isNarrow.value)
+/** 折叠生效：只显示单行摘要，进度面板本体v-show隐藏但保持挂载(事件监听不断) */
+const compact = computed<boolean>(() => canCollapse.value && store.progressesCollapsed)
+
+const tabsClass = computed<string>(() =>
+  compact.value
+    ? 'flex-1 min-h-0 w-full min-[1200px]:h-full min-[1200px]:w-1/2'
+    : 'h-1/2 w-full min-[1200px]:h-full min-[1200px]:w-1/2',
+)
+
+const bottomClass = computed<string>(() =>
+  compact.value
+    ? 'w-full h-auto min-h-0 min-[1200px]:h-full min-[1200px]:w-1/2 overflow-hidden flex flex-col'
+    : 'w-full min-[1200px]:w-1/2 h-1/2 min-[1200px]:h-full overflow-auto flex flex-col',
+)
+
+/** 折叠摘要列的统计: 进行中任务数与图片张数(完成/失败之外的都算进行中) */
+const progressSummary = computed<{ active: number; done: number; total: number }>(() => {
+  let active = 0
+  let done = 0
+  let total = 0
+  for (const progress of store.progresses.values()) {
+    if (progress.state === 'Completed') {
+      continue
+    }
+    active += 1
+    done += progress.downloadedImgCount
+    total += progress.totalImgCount
+  }
+  return { active, done, total }
+})
 
 // 监听后端的重解析请求(漫画源任务图片链接失效时自动救回)。
 // 必须在恢复下载队列之前注册好监听，否则后端发出的第一个请求会干等90秒超时
@@ -103,8 +143,13 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div v-if="store.config !== undefined" class="h-screen flex overflow-hidden">
-    <n-tabs class="h-full w-1/2" v-model:value="store.currentTabName" type="line" size="small" animated>
+  <div v-if="store.config !== undefined" class="h-screen flex flex-col min-[1200px]:flex-row overflow-hidden">
+    <!-- 直向(平板)上下堆疊，橫向/寬屏維持左右分割 -->
+    <n-tabs
+      :class="tabsClass"
+      v-model:value="store.currentTabName"
+      type="line"
+      size="small">
       <n-tab-pane class="h-full overflow-auto p-0!" name="search" :tab="tabLabel(t('tabs.search'))" display-directive="show">
         <SearchPane />
       </n-tab-pane>
@@ -128,8 +173,46 @@ onMounted(async () => {
         <ChapterPane />
       </n-tab-pane>
     </n-tabs>
-    <div class="w-1/2 overflow-auto flex flex-col">
-      <div class="flex px-2 gap-1">
+    <div :class="bottomClass">
+      <!-- 折叠时的单行摘要: 进行中任务数/张数/速度 + 日志关于入口 + 展开按钮 -->
+      <div v-show="compact" class="flex items-center gap-1 px-2 box-border min-h-12">
+        <n-icon size="20" class="flex-shrink-0">
+          <PhDownloadSimple weight="bold" />
+        </n-icon>
+        <span class="text-sm truncate select-none">
+          {{
+            progressSummary.active > 0
+              ? t('progresses.summary.active', {
+                  count: progressSummary.active,
+                  done: progressSummary.done,
+                  total: progressSummary.total,
+                })
+              : t('progresses.summary.none')
+          }}{{ store.downloadSpeed === '' ? '' : ` · ${store.downloadSpeed}` }}
+        </span>
+        <n-button quaternary circle :aria-label="t('app.log')" @click="logViewerShowing = true">
+          <template #icon>
+            <n-icon size="20">
+              <PhClockCounterClockwise />
+            </n-icon>
+          </template>
+        </n-button>
+        <n-button quaternary circle :aria-label="t('app.about')" @click="aboutDialogShowing = true">
+          <template #icon>
+            <n-icon size="20">
+              <PhInfo />
+            </n-icon>
+          </template>
+        </n-button>
+        <n-button quaternary circle :aria-label="t('progresses.summary.expand')" @click="store.progressesCollapsed = false">
+          <template #icon>
+            <n-icon size="20">
+              <PhCaretUp />
+            </n-icon>
+          </template>
+        </n-button>
+      </div>
+      <div v-show="!compact" class="flex px-2 gap-1">
         <n-button type="primary" @click="loginDialogShowing = true">
           <template #icon>
             <n-icon>
@@ -154,6 +237,13 @@ onMounted(async () => {
           </template>
           {{ t('app.about') }}
         </n-button>
+        <n-button v-if="canCollapse" :title="t('progresses.summary.collapse')" @click="store.progressesCollapsed = true">
+          <template #icon>
+            <n-icon size="20">
+              <PhCaretDown />
+            </n-icon>
+          </template>
+        </n-button>
         <div v-if="store.userProfile !== undefined" class="flex items-center ml-auto overflow-hidden">
           <n-avatar
             class="flex-shrink-0"
@@ -166,7 +256,7 @@ onMounted(async () => {
           </span>
         </div>
       </div>
-      <ProgressesPane />
+      <ProgressesPane :collapsed="compact" />
     </div>
     <LoginDialog v-model:showing="loginDialogShowing" />
     <AboutDialog v-model:showing="aboutDialogShowing" />

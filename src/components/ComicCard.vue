@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { NCard } from 'naive-ui'
+import { NCard, NIcon } from 'naive-ui'
 import { CategoryRespData, CategorySubRespData, commands } from '../bindings.ts'
 import { useStore } from '../store.ts'
 import IconButton from './IconButton.vue'
-import { PhDownloadSimple, PhFolderOpen } from '@phosphor-icons/vue'
+import { PhCheckCircle, PhDownloadSimple, PhFolderOpen } from '@phosphor-icons/vue'
 
 const { t } = useI18n()
 
@@ -74,6 +74,14 @@ async function showComicDownloadDirInFileManager() {
           </span>
         </div>
         <div class="flex">
+          <!-- 已下载指示: 绿色实心圆勾，不靠置灰，电子纸上也一眼可辨 -->
+          <n-icon
+            v-if="comicDownloaded"
+            size="22"
+            class="text-green flex-shrink-0 self-center mr-1"
+            :title="t('comicCard.downloaded')">
+            <PhCheckCircle weight="fill" />
+          </n-icon>
           <IconButton v-if="comicDownloaded" :title="t('common.openDownloadDir')" @click="showComicDownloadDirInFileManager">
             <PhFolderOpen :size="24" />
           </IconButton>
