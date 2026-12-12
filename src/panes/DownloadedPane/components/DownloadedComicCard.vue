@@ -33,6 +33,11 @@ const coverSrc = computed(() =>
 
 /** 在阅读器里阅读这本漫画(所有已下载章节连续阅读) */
 async function readComic() {
+  // 0个完整章节时直接轻提示，不打后端命令(避免后端ERROR日志被放大成技术细节通知)
+  if (!props.comic.chapterInfos.some((chapter) => chapter.isDownloaded === true)) {
+    message.warning(t('reader.noReadableChapters'))
+    return
+  }
   const error = await readerStore.openComic(props.comic)
   if (error !== undefined) {
     message.error(error)

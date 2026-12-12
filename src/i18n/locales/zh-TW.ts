@@ -507,6 +507,7 @@ const zhTW: typeof zhCN = {
 
   reader: {
     read: '閱讀',
+    noReadableChapters: '還沒有下載完成的章節，先下載至少一章再閱讀',
     openFile: '開啟檔案',
     openFolder: '開啟資料夾',
     close: '關閉',

@@ -508,6 +508,7 @@ const en: typeof zhCN = {
 
   reader: {
     read: 'Read',
+    noReadableChapters: 'No downloaded chapters yet — download at least one chapter first',
     openFile: 'Open File',
     openFolder: 'Open Folder',
     close: 'Close',

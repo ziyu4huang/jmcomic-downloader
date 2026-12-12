@@ -77,6 +77,11 @@ async function readComic() {
   if (store.pickedComic === undefined) {
     return
   }
+  // 0个完整章节时直接轻提示，不打后端命令(避免后端ERROR日志被放大成技术细节通知)
+  if (!store.pickedComic.chapterInfos.some((chapter) => chapter.isDownloaded === true)) {
+    message.warning(t('reader.noReadableChapters'))
+    return
+  }
   const error = await readerStore.openComic(store.pickedComic)
   if (error !== undefined) {
     message.error(error)

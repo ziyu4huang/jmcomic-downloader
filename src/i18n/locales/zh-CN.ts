@@ -505,6 +505,7 @@ const zhCN = {
 
   reader: {
     read: '阅读',
+    noReadableChapters: '还没有下载完成的章节，先下载至少一章再阅读',
     openFile: '打开文件',
     openFolder: '打开文件夹',
     close: '关闭',
