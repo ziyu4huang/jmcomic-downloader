@@ -126,10 +126,8 @@ impl DownloadImgTask {
         let gif_path = self.temp_download_dir.join(format!("{index_filename}.gif"));
 
         if user_format_path.exists() || gif_path.exists() {
-            self.download_task
-                .downloaded_img_count
-                .fetch_add(1, Ordering::Relaxed);
-
+            // 计数不再在这里+1: 每轮尝试开头已按磁盘实况校准过(见download_chapter)，
+            // 这里再加会双重计数(174校准+174跳过=348)。新下载的图保存后仍正常+1
             self.download_task.emit_download_task_update_event();
 
             tracing::trace!("图片已存在，跳过下载");

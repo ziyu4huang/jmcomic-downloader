@@ -28,6 +28,7 @@ use crate::{
     downloader::{
         download_img_task::{calculate_block_num, DownloadImgTask},
         download_task_state::DownloadTaskState,
+        queue_store::count_resumable_images,
         resolve::{RESOLVE_TIMEOUT, ResolveResponse},
     },
     events::{DownloadEvent, ResolveChapterRequest},
@@ -302,8 +303,16 @@ impl DownloadTask {
     async fn download_chapter(self: &Arc<Self>) {
         let chapter_id = self.chapter_info.chapter_id;
 
-        // 重试时图片计数要归零重来
-        self.downloaded_img_count.store(0, Ordering::Relaxed);
+        // 重试时图片计数归零后以磁盘实况校准: 已落盘的图靠"已存在跳过"逐张计入，
+        // 但站点冷却时它们会卡在permit队列后面(冷却中的图片任务持有permit睡眠)，
+        // 直接扫目录让进度显示与磁盘一致，不再从0缓慢爬回造成"进度倒退"观感
+        let extension = self.app.get_config().read().download_format.extension();
+        let resumable = self
+            .chapter_info
+            .get_temp_download_dir()
+            .map(|dir| count_resumable_images(&dir, extension))
+            .unwrap_or(0);
+        self.downloaded_img_count.store(resumable, Ordering::Relaxed);
         self.total_img_count.store(0, Ordering::Relaxed);
         // 本轮尝试的链接类错误计数也归零(它是触发重解析的依据)
         self.img_link_errors.store(0, Ordering::Relaxed);
@@ -373,9 +382,24 @@ impl DownloadTask {
             if self.img_link_errors.load(Ordering::Relaxed) > 0
                 && self.re_resolve_links(false).await
             {
+                tracing::info!(
+                    err_title = "链接失效已重解析，自动重新排队",
+                    message = format!(
+                        "`{}`换上新链接后重新排队下载(本轮{}张失败触发)",
+                        self.chapter_info.chapter_title,
+                        self.img_link_errors.swap(0, Ordering::Relaxed)
+                    )
+                );
                 self.attempt.store(0, Ordering::Relaxed);
                 self.total_img_count.store(0, Ordering::Relaxed);
-                self.downloaded_img_count.store(0, Ordering::Relaxed);
+                // 不清零而是以磁盘实况校准，避免进度显示从174跳回0
+                let extension = self.app.get_config().read().download_format.extension();
+                let resumable = self
+                    .chapter_info
+                    .get_temp_download_dir()
+                    .map(|dir| count_resumable_images(&dir, extension))
+                    .unwrap_or(0);
+                self.downloaded_img_count.store(resumable, Ordering::Relaxed);
                 *self.retry_at.lock() = Some(tokio::time::Instant::now() + chapter_retry_backoff(1));
                 self.set_state(DownloadTaskState::Pending);
                 self.emit_download_task_update_event();

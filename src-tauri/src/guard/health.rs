@@ -24,6 +24,10 @@ pub enum BreakerStatus {
 /// 冷却时长: 60秒起步逐次翻倍，上限30分钟
 const COOLDOWN_BASE: Duration = Duration::from_secs(60);
 const COOLDOWN_MAX: Duration = Duration::from_secs(30 * 60);
+/// 半开探测失败重新熔断后的冷却: 固定5分钟。
+/// 站点级封锁(如Cloudflare挑战)下若继续指数翻倍，解封后的发现延迟会膨胀到30分钟；
+/// 半开探测本身就说明上次冷却已到期，5分钟一次的探测请求对站点无压力
+const PROBE_REOPEN_COOLDOWN: Duration = Duration::from_secs(5 * 60);
 /// 连续健康满30分钟后，降速档与升阶计数全部复位
 const HEALTHY_RESET_AFTER: Duration = Duration::from_secs(30 * 60);
 /// 连续成功这么多次降一档降速
@@ -230,12 +234,16 @@ impl SourceHealth {
             }
             return Transition::None;
         }
-        // 半开探测失败: 重新打开并升一级
+        // 半开探测失败: 重新打开并记一次重开(冷却固定5分钟，不再指数升级)
         if inner.status == BreakerStatus::HalfOpen {
             inner.probe_in_flight = false;
             inner.probe_successes = 0;
             inner.cooldown_level += 1;
-            let until = cooldown_until(inner.cooldown_level, now, error.retry_after);
+            let computed = now + PROBE_REOPEN_COOLDOWN;
+            let until = match error.retry_after {
+                Some(retry_after) => computed.max(now + retry_after.min(COOLDOWN_MAX)),
+                None => computed,
+            };
             inner.status = BreakerStatus::Open;
             inner.cooldown_until = Some(until);
             return Transition::Reopened { cooldown_level: inner.cooldown_level, until };
@@ -402,7 +410,8 @@ mod tests {
         match h.failure(&site_error(ErrorKind::RateLimited), later) {
             Transition::Reopened { cooldown_level, until } => {
                 assert_eq!(cooldown_level, 2);
-                assert_eq!(until.duration_since(later), Duration::from_secs(120));
+                // 重开冷却固定5分钟(不再指数翻倍)
+                assert_eq!(until.duration_since(later), Duration::from_secs(5 * 60));
             }
             _ => panic!("应该重新打开"),
         }
