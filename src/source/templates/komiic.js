@@ -21,6 +21,22 @@ defineExtractor({
       default: 'komiic.com',
       description: '有镜像域名时可以换',
     },
+    {
+      key: 'email',
+      label: '邮箱',
+      type: 'text',
+      default: '',
+      placeholder: '可选',
+      description: 'Komiic账号邮箱。匿名每天只有300张图片配额，登录后配额高很多',
+    },
+    {
+      key: 'password',
+      label: '密码',
+      type: 'password',
+      default: '',
+      placeholder: '可选',
+      description: 'Komiic账号密码，与邮箱一起填才会登录',
+    },
   ],
 
   async search(args, ctx) {
@@ -226,15 +242,17 @@ defineExtractor({
       throw new Error('章节的图片列表为空')
     }
 
+    const cookie = await loginCookie(ctx)
     return {
       pages: images.map((image) => ({
         url: `https://${domain(ctx.settings.domain)}/api/image/${image.kid}`,
         blockNum: 0,
       })),
-      // 图片有防盗链，请求时要带章节页的Referer
+      // 图片有防盗链，请求时要带章节页的Referer；登录后的会话cookie也在这一起带给下载端
       headers: {
         referer: `https://${domain(ctx.settings.domain)}/comic/${args.comicId}/chapter/${args.chapterId}/images/all`,
         accept: '*/*',
+        ...(cookie ? { cookie } : {}),
       },
     }
   },
@@ -251,6 +269,47 @@ function domain(value) {
 /** 组装GraphQL请求体 */
 function graphql(query, operationName, variables) {
   return { query: query.replace(/\s+/g, ' ').trim(), operationName, variables }
+}
+
+/** 有账号时登录拿会话cookie(图片配额比匿名高得多)；失败只警告不阻断，退回匿名配额继续 */
+async function loginCookie(ctx) {
+  const email = String(ctx.settings.email || '').trim()
+  const password = String(ctx.settings.password || '')
+  if (!email || !password) {
+    return ''
+  }
+  try {
+    const resp = await ctx.http.post(`https://${domain(ctx.settings.domain)}/api/login`, {
+      json: { email, password },
+      headers: {
+        'user-agent': USER_AGENT,
+        accept: 'application/json',
+        referer: `https://${domain(ctx.settings.domain)}/login`,
+        origin: `https://${domain(ctx.settings.domain)}`,
+      },
+      responseType: 'json',
+    })
+    if (resp.status !== 200) {
+      ctx.log(`Komiic: 登录失败(状态码${resp.status})，继续用匿名配额: ${String(resp.text()).slice(0, 120)}`)
+      return ''
+    }
+    // 宿主把多条Set-Cookie用换行合并在一起；cookie header里多条用"; "连接，去掉各条的属性部分
+    const setCookies = String(resp.headers['set-cookie'] || '')
+    const cookie = setCookies
+      .split('\n')
+      .map((line) => line.split(';')[0].trim())
+      .filter(Boolean)
+      .join('; ')
+    if (!cookie) {
+      ctx.log('Komiic: 登录响应没有返回cookie，继续用匿名配额')
+      return ''
+    }
+    ctx.log('Komiic: 登录成功，本次下载将使用账号配额')
+    return cookie
+  } catch (error) {
+    ctx.log(`Komiic: 登录异常，继续用匿名配额: ${String(error.message || error).slice(0, 120)}`)
+    return ''
+  }
 }
 
 async function request(ctx, body) {

@@ -179,16 +179,26 @@ pub async fn request(
         .get(reqwest::header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .map(ToOwned::to_owned);
-    let headers: HashMap<String, String> = http_resp
-        .headers()
-        .iter()
-        .filter_map(|(key, value)| {
-            value
-                .to_str()
-                .ok()
-                .map(|value| (key.to_string(), value.to_owned()))
-        })
-        .collect();
+    let headers: HashMap<String, String> = {
+        let mut headers: HashMap<String, String> = HashMap::new();
+        for (key, value) in http_resp.headers().iter() {
+            let Ok(value) = value.to_str() else { continue };
+            // Set-Cookie一响应可以出现多个(如refresh+access两条)，HashMap会互相覆盖；
+            // 用换行合并保持全部可见，extractor侧自己拆
+            if *key == reqwest::header::SET_COOKIE {
+                headers
+                    .entry(key.to_string())
+                    .and_modify(|existing| {
+                        existing.push('\n');
+                        existing.push_str(value);
+                    })
+                    .or_insert_with(|| value.to_owned());
+            } else {
+                headers.insert(key.to_string(), value.to_owned());
+            }
+        }
+        headers
+    };
 
     if let Some(content_length) = http_resp.content_length() {
         if content_length > MAX_RESPONSE_BYTES as u64 {

@@ -113,6 +113,20 @@ impl SiteError {
         let kind = match status {
             429 => ErrorKind::RateLimited,
             404 | 410 => not_found_kind,
+            402 => {
+                // 402=Payment Required: Komiic等站点在每日匿名配额(如300张/天)用尽后返回它。
+                // 语义等同限流: 当天重试无意义，等配额重置或登录账号后解除，走guard冷却等恢复即可，
+                // 所以保持计数与熔断流程不变(半开探测遇402必须正常reopen，否则探测名额卡死)，只有文案更贴近真实原因
+                return Self {
+                    kind: ErrorKind::RateLimited,
+                    status: Some(status),
+                    retry_after: None,
+                    message: format!(
+                        "每日配额已用尽({status})，通常当天重置或登录账号后解除，将自动等待恢复: {snippet}"
+                    ),
+                    counts: true,
+                };
+            }
             401 => {
                 // Cookie失效是用户侧问题，不是站点的反爬信号，不计入统计
                 return Self {
@@ -234,6 +248,19 @@ mod tests {
         // 超过60分钟的Retry-After被截到上限
         let capped = parse_retry_after(Some("999999")).unwrap();
         assert_eq!(capped, Duration::from_secs(60 * 60));
+    }
+
+    /// 402是Komiic等站点的每日配额用尽: 归类为限流(走冷却等恢复)且文案要说人话
+    #[test]
+    fn 四百零二归类为限流且文案说明配额() {
+        let api = SiteError::for_api(402, None, false, "");
+        assert_eq!(api.kind, ErrorKind::RateLimited);
+        assert!(api.counts);
+        assert!(api.message.contains("每日配额"));
+        assert!(api.message.contains("自动等待恢复"));
+        let img = SiteError::for_image(402, None, false, "");
+        assert_eq!(img.kind, ErrorKind::RateLimited);
+        assert!(img.message.contains("每日配额"));
     }
 
     #[test]
