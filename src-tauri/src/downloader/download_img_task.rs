@@ -213,9 +213,10 @@ impl DownloadImgTask {
                         sleep(backoff).await;
                         continue;
                     }
-                    let err_title = "下载图片失败";
+                    // 用WARN而不是ERROR: 站点封锁/限流类失败由guard退避与章节级重解析兜底，无需打扰用户弹常驻通知
+                    let err_title = "图片下载重试耗尽，交给上层机制自动处理";
                     let message = err.to_string();
-                    tracing::error!(err_title, message);
+                    tracing::warn!(err_title, message);
                     return;
                 }
             }

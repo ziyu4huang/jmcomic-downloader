@@ -13,6 +13,7 @@ import {
   useNotification,
   NIcon,
 } from 'naive-ui'
+import type { NotificationReactive } from 'naive-ui'
 import {
   computed,
   defineComponent,
@@ -57,6 +58,9 @@ type LogRecord = LogMetadata & {
 const store = useStore()
 
 const notification = useNotification()
+
+/** 按err_title去重的存活ERROR通知实例（同类错误顶替内容而非叠罗汉） */
+const errorNotifications = new Map<string, NotificationReactive>()
 
 const showing = defineModel<boolean>('showing', { required: true })
 // 注册给本地API，让自动化工具能读取/开关这个对话框
@@ -174,11 +178,24 @@ onMounted(() => {
       triggerRef(liveLogRecords)
 
       if (logRecord.level === 'ERROR') {
-        notification.error({
-          title: (logRecord.fields['err_title'] as string) || 'Error',
-          description: (logRecord.fields['message'] as string) || 'Unknown Error',
-          duration: 0,
-        })
+        const title = (logRecord.fields['err_title'] as string) || 'Error'
+        const description = (logRecord.fields['message'] as string) || 'Unknown Error'
+        // 同类错误顶替现有通知的内容而非叠罗汉；有限时长自动消失，不再常驻遮屏
+        const existing = errorNotifications.get(title)
+        if (existing !== undefined) {
+          existing.title = title
+          existing.description = description
+        } else {
+          const inst = notification.error({
+            title,
+            description,
+            duration: 12000,
+            onLeave: () => {
+              errorNotifications.delete(title)
+            },
+          })
+          errorNotifications.set(title, inst)
+        }
       }
     })
     .then((unListenFn) => {
