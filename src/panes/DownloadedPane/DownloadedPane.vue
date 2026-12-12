@@ -296,7 +296,7 @@ function useDropdown() {
       </n-input-group>
       <update-downloaded-comics-button />
     </div>
-    <div class="flex gap-2 items-center px-2 select-none">
+    <div class="flex flex-wrap gap-2 gap-y-1 items-center px-2 select-none">
       <n-input
         v-model:value="searchKeyword"
         size="small"
@@ -309,7 +309,7 @@ function useDropdown() {
         :options="sortOptions"
         :aria-label="t('downloaded.sortMode.aria')"
         class="w-32" />
-      <i18n-t class="text-sm text-gray select-none" keypath="downloaded.stats" tag="span" scope="global">
+      <i18n-t class="text-sm text-gray select-none min-w-0 truncate" keypath="downloaded.stats" tag="span" scope="global">
         <template #comics>{{ visibleComics.length }}</template>
         <template #progress>
           <span :class="downloadedChapterCount < totalChapters ? 'text-red' : 'text-green'">
@@ -317,8 +317,8 @@ function useDropdown() {
           </span>
         </template>
       </i18n-t>
-      <n-button class="ml-auto" type="primary" size="small" @click="exportCbz">{{ t('downloaded.exportCbz') }}</n-button>
-      <n-button type="primary" size="small" @click="exportPdf">{{ t('downloaded.exportPdf') }}</n-button>
+      <n-button class="ml-auto flex-shrink-0" type="primary" size="small" @click="exportCbz">{{ t('downloaded.exportCbz') }}</n-button>
+      <n-button class="flex-shrink-0" type="primary" size="small" @click="exportPdf">{{ t('downloaded.exportPdf') }}</n-button>
     </div>
     <div class="flex gap-2 items-center px-2 select-none">
       <div class="text-sm text-red flex flex-col" :class="{ 'animate-pulse': !isCoarsePointer() }">

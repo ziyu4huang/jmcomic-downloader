@@ -508,7 +508,7 @@ const ChapterRow = defineComponent({
 <template>
   <div v-if="store.pickedComic !== undefined" class="flex-1 flex flex-col overflow-auto">
     <!-- 第一行: 面板切换与常用动作 -->
-    <div class="flex items-center flex-wrap select-none pt-2 gap-1 px-2">
+    <div class="flex items-center flex-wrap select-none pt-2 gap-2 gap-y-1 px-2">
       <n-radio-group v-model:value="chapterPaneMode" size="small">
         <n-radio-button value="download">{{ t('chapter.mode.download') }}</n-radio-button>
         <n-radio-button value="export">{{ t('chapter.mode.export') }}</n-radio-button>

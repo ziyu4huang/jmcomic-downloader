@@ -54,7 +54,6 @@ tracing = { version = "0.1.41" }
 tracing-subscriber = { version = "0.3.19", features = ["json", "time", "local-time"] }
 tracing-appender = { version = "0.2.3" }
 tracing-error = { version = "0.2.1" }
-notify = { version = "8.0.0" }
 strfmt = { version = "0.2.4" }
 walkdir = { version = "2.5.0" }
 indexmap = { version = "2.10.0" }
@@ -68,6 +67,8 @@ wry = "0.51.2"
 tauri-plugin-single-instance = "2"
 # 记住窗口大小与位置
 tauri-plugin-window-state = "2"
+# 日志轮转watcher：notify没有iOS后端(FSEvents是macOS专属)，移动端不监听日志轮转
+notify = { version = "8.0.0" }
 
 # reqwest按平台拆TLS后端：Android用rustls(系统原生TLS会拉openssl-sys，在android上编不过)；桌面维持native-tls不动
 # (放在所有无条件依赖之后，target段落会吞掉其后的所有依赖)

@@ -1,6 +1,8 @@
 use std::{io::Write, sync::OnceLock};
 
 use eyre::{OptionExt, WrapErr};
+// notify没有iOS后端，watcher只在桌面启用(见Cargo.toml的桌面target段落)
+#[cfg(desktop)]
 use notify::{RecommendedWatcher, Watcher};
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
@@ -108,6 +110,8 @@ pub fn init(app: &AppHandle) -> eyre::Result<()> {
             Ok(())
         })
     });
+    // iOS上notify编不过，日志轮转watcher仅桌面启用
+    #[cfg(desktop)]
     tauri::async_runtime::spawn(file_log_watcher(app.clone()));
 
     Ok(())
@@ -164,6 +168,7 @@ where
 }
 
 #[instrument(level = "error", skip_all)]
+#[cfg(desktop)]
 async fn file_log_watcher(app: AppHandle) {
     let (sender, mut receiver) = tokio::sync::mpsc::channel(1);
     let event_handler_span = tracing::error_span!("file_log_watcher_event_handler");

@@ -1,0 +1,659 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		07DD09D38DBF8957BF9E3F0F /* libapp.a in Frameworks */ = {isa = PBXBuildFile; fileRef = CB241ADFC13F473DA9212405 /* libapp.a */; };
+		2DA63E299112A82401BCED2F /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0CCA41E3351303A38205A455 /* MetalKit.framework */; };
+		2F6B69E52E99AFE9CA1A7B39 /* main.mm in Sources */ = {isa = PBXBuildFile; fileRef = C5D14F958AC45DADC769A7B4 /* main.mm */; };
+		6448CEE2ED277C97EE435A71 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F85F4DC640463E83ACD7ED2F /* Assets.xcassets */; };
+		751F8866ABE0B226E05526A6 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 85B964D2807AF18D8C7246FF /* Metal.framework */; };
+		7945FB13D84FA63B2BFD708B /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = FF2F399324ACD138F2C96DA6 /* Security.framework */; };
+		90C2C15BA97DB5AFECAB2A32 /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AA0B689D5221A94D1CC2FAF3 /* QuartzCore.framework */; };
+		A09D6F9DA9BAB59EDCA64C03 /* assets in Resources */ = {isa = PBXBuildFile; fileRef = E6A9C77FC70BDF26D2B77878 /* assets */; };
+		A0D23E58D24E1A93C91AC72D /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 8AF0E213CF1F56A00425908C /* UIKit.framework */; };
+		BB48A740661660BC80AB956B /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 881578ACFE578809B26499C8 /* CoreGraphics.framework */; };
+		BDBE991C8816AC9FAF269F76 /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F9E97BB715830FC876FA80BE /* WebKit.framework */; };
+		D8ACCB608FF2E1F969F36278 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = A395B0165EF58BD1FC1E082E /* LaunchScreen.storyboard */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		015AC04C433B183230ACE1C4 /* chapter_info.rs */ = {isa = PBXFileReference; path = chapter_info.rs; sourceTree = "<group>"; };
+		0184E5173A32BB566E8F7DC0 /* session.rs */ = {isa = PBXFileReference; path = session.rs; sourceTree = "<group>"; };
+		03AD94A675A713B6BF656B77 /* types.rs */ = {isa = PBXFileReference; path = types.rs; sourceTree = "<group>"; };
+		0CCA41E3351303A38205A455 /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
+		0CEEB66AACAEEF925C833BB1 /* extensions.rs */ = {isa = PBXFileReference; path = extensions.rs; sourceTree = "<group>"; };
+		1B11B76B969A9AF89B98CA83 /* downloader.rs */ = {isa = PBXFileReference; path = downloader.rs; sourceTree = "<group>"; };
+		1C53716C6A41F0B8EF1F887E /* download_task_state.rs */ = {isa = PBXFileReference; path = download_task_state.rs; sourceTree = "<group>"; };
+		201281FD37452D5DDC28EC71 /* classify.rs */ = {isa = PBXFileReference; path = classify.rs; sourceTree = "<group>"; };
+		23118D6524691EE6544A89BF /* resolve.rs */ = {isa = PBXFileReference; path = resolve.rs; sourceTree = "<group>"; };
+		291E1CA1AF012132B9C72B6F /* log_metadata.rs */ = {isa = PBXFileReference; path = log_metadata.rs; sourceTree = "<group>"; };
+		2FF06621A2263B15C6A78763 /* get_weekly_info_resp_data.rs */ = {isa = PBXFileReference; path = get_weekly_info_resp_data.rs; sourceTree = "<group>"; };
+		3645149D4CAA411AAC73780C /* logger.rs */ = {isa = PBXFileReference; path = logger.rs; sourceTree = "<group>"; };
+		36DBB8F10A4558D09C8B5593 /* endpoints.rs */ = {isa = PBXFileReference; path = endpoints.rs; sourceTree = "<group>"; };
+		396EF220110D8502ABF13364 /* commands.rs */ = {isa = PBXFileReference; path = commands.rs; sourceTree = "<group>"; };
+		3F8A18FDD364C0F1DED14B75 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		435751FA7AB82EA678A4E672 /* queue_store.rs */ = {isa = PBXFileReference; path = queue_store.rs; sourceTree = "<group>"; };
+		4B086AEAE3D1F3470D5E15DF /* log_hub.rs */ = {isa = PBXFileReference; path = log_hub.rs; sourceTree = "<group>"; };
+		4E71D06857CADCC46575400B /* search_mode.rs */ = {isa = PBXFileReference; path = search_mode.rs; sourceTree = "<group>"; };
+		5548D174DBA6FDFF9431850C /* http.rs */ = {isa = PBXFileReference; path = http.rs; sourceTree = "<group>"; };
+		5C2BE2A7B613F1304F2EDDD3 /* get_weekly_resp_data.rs */ = {isa = PBXFileReference; path = get_weekly_resp_data.rs; sourceTree = "<group>"; };
+		6015795B1622499F9D3B266B /* responses.rs */ = {isa = PBXFileReference; path = responses.rs; sourceTree = "<group>"; };
+		6576C1E84A1726165AF5B20A /* jmcomic-downloader_iOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "jmcomic-downloader_iOS.entitlements"; sourceTree = "<group>"; };
+		65ECE1EB3458878C084E5419 /* toggle_favorite_resp_data.rs */ = {isa = PBXFileReference; path = toggle_favorite_resp_data.rs; sourceTree = "<group>"; };
+		65FCBD059FEBFBF3955D88C2 /* image_fetch.rs */ = {isa = PBXFileReference; path = image_fetch.rs; sourceTree = "<group>"; };
+		67B403B6EEBB71AC2B35299A /* mod.rs */ = {isa = PBXFileReference; path = mod.rs; sourceTree = "<group>"; };
+		67F41EEBF87204819BA10A72 /* get_chapter_resp_data.rs */ = {isa = PBXFileReference; path = get_chapter_resp_data.rs; sourceTree = "<group>"; };
+		69E85B3C7C5C37B08F77D903 /* search_sort.rs */ = {isa = PBXFileReference; path = search_sort.rs; sourceTree = "<group>"; };
+		6F1179623231C250E5F2D6A0 /* mod.rs */ = {isa = PBXFileReference; path = mod.rs; sourceTree = "<group>"; };
+		6F38BB66A36E3B5F54DC9FE7 /* commands.rs */ = {isa = PBXFileReference; path = commands.rs; sourceTree = "<group>"; };
+		71EC1835363B998F2F33AE20 /* comic_delete.rs */ = {isa = PBXFileReference; path = comic_delete.rs; sourceTree = "<group>"; };
+		734EDA2B647DC7969C556087 /* get_user_profile_resp_data.rs */ = {isa = PBXFileReference; path = get_user_profile_resp_data.rs; sourceTree = "<group>"; };
+		740F521F5D386B1A3742D373 /* config.rs */ = {isa = PBXFileReference; path = config.rs; sourceTree = "<group>"; };
+		77241CBD01AF5F7CB4E2EB8D /* comic.rs */ = {isa = PBXFileReference; path = comic.rs; sourceTree = "<group>"; };
+		7A77A16FEFAF0525C64026A2 /* pacer.rs */ = {isa = PBXFileReference; path = pacer.rs; sourceTree = "<group>"; };
+		7BDAE30744AED4929DAB950B /* favorite_sort.rs */ = {isa = PBXFileReference; path = favorite_sort.rs; sourceTree = "<group>"; };
+		7E89F9C604BCF82E13A668A1 /* get_weekly_result.rs */ = {isa = PBXFileReference; path = get_weekly_result.rs; sourceTree = "<group>"; };
+		85B964D2807AF18D8C7246FF /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
+		881578ACFE578809B26499C8 /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
+		8AF0E213CF1F56A00425908C /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
+		9037B071D432FDA144B44B37 /* download_img_task.rs */ = {isa = PBXFileReference; path = download_img_task.rs; sourceTree = "<group>"; };
+		91CB222E88D527D8D2DA0444 /* types.rs */ = {isa = PBXFileReference; path = types.rs; sourceTree = "<group>"; };
+		9409621DE7D15E12FC9B142E /* main.rs */ = {isa = PBXFileReference; path = main.rs; sourceTree = "<group>"; };
+		9BB2AC634435A64147A65F38 /* comic_info.rs */ = {isa = PBXFileReference; path = comic_info.rs; sourceTree = "<group>"; };
+		9F568B647EA9059DAE8C3A36 /* utils.rs */ = {isa = PBXFileReference; path = utils.rs; sourceTree = "<group>"; };
+		A395B0165EF58BD1FC1E082E /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
+		A50124F81B044F81CD31298B /* cbz.rs */ = {isa = PBXFileReference; path = cbz.rs; sourceTree = "<group>"; };
+		A54ECB9844E1DC0E97348363 /* download.rs */ = {isa = PBXFileReference; path = download.rs; sourceTree = "<group>"; };
+		A7F490314C71D5BEB20F89FC /* events.rs */ = {isa = PBXFileReference; path = events.rs; sourceTree = "<group>"; };
+		A897FAB9969C71B8DF0AFFD8 /* download_format.rs */ = {isa = PBXFileReference; path = download_format.rs; sourceTree = "<group>"; };
+		AA0B689D5221A94D1CC2FAF3 /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
+		ACAEE670342E724C75922994 /* comic_check_report.rs */ = {isa = PBXFileReference; path = comic_check_report.rs; sourceTree = "<group>"; };
+		AE2E371CCA47BF528EF50C50 /* get_favorite_result.rs */ = {isa = PBXFileReference; path = get_favorite_result.rs; sourceTree = "<group>"; };
+		BB709FBF53C14DCB2A2ACD52 /* jm_client.rs */ = {isa = PBXFileReference; path = jm_client.rs; sourceTree = "<group>"; };
+		C25936FE15D68E65C469EF58 /* commands.rs */ = {isa = PBXFileReference; path = commands.rs; sourceTree = "<group>"; };
+		C454A0EEF93722AC46AB7D3B /* get_favorite_resp_data.rs */ = {isa = PBXFileReference; path = get_favorite_resp_data.rs; sourceTree = "<group>"; };
+		C5D14F958AC45DADC769A7B4 /* main.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = main.mm; sourceTree = "<group>"; };
+		C5F7C574D29711BDA0A2A46B /* download_task.rs */ = {isa = PBXFileReference; path = download_task.rs; sourceTree = "<group>"; };
+		CB241ADFC13F473DA9212405 /* libapp.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; path = libapp.a; sourceTree = "<group>"; };
+		CB86CFDF89EEDE049A4236B4 /* errors.rs */ = {isa = PBXFileReference; path = errors.rs; sourceTree = "<group>"; };
+		D4D38E2855BA4FA965D1518F /* proxy_mode.rs */ = {isa = PBXFileReference; path = proxy_mode.rs; sourceTree = "<group>"; };
+		D521074B64D818514B15D694 /* bindings.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = bindings.h; sourceTree = "<group>"; };
+		D8D7D134614778DE997C2008 /* pdf.rs */ = {isa = PBXFileReference; path = pdf.rs; sourceTree = "<group>"; };
+		E09CFFFC40049E9DE532EB6C /* store.rs */ = {isa = PBXFileReference; path = store.rs; sourceTree = "<group>"; };
+		E12AB5C043EE468E2C132597 /* get_comic_resp_data.rs */ = {isa = PBXFileReference; path = get_comic_resp_data.rs; sourceTree = "<group>"; };
+		E31DE34D3AA4D856E2C1A9E2 /* lib.rs */ = {isa = PBXFileReference; path = lib.rs; sourceTree = "<group>"; };
+		E6A9C77FC70BDF26D2B77878 /* assets */ = {isa = PBXFileReference; lastKnownFileType = folder; path = assets; sourceTree = SOURCE_ROOT; };
+		E8948892C06F8F6893ABE55E /* jmcomic-downloader_iOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "jmcomic-downloader_iOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		EB801D9C3C6B59BA59746228 /* download_manager.rs */ = {isa = PBXFileReference; path = download_manager.rs; sourceTree = "<group>"; };
+		F0161A55E5F672A5177BE312 /* export.rs */ = {isa = PBXFileReference; path = export.rs; sourceTree = "<group>"; };
+		F4AB87F1D854B71919DA1411 /* search_resp.rs */ = {isa = PBXFileReference; path = search_resp.rs; sourceTree = "<group>"; };
+		F62355739C3687DB574DFCE5 /* search_result.rs */ = {isa = PBXFileReference; path = search_result.rs; sourceTree = "<group>"; };
+		F6BD98042ED983D7F5535D8E /* mod.rs */ = {isa = PBXFileReference; path = mod.rs; sourceTree = "<group>"; };
+		F733134BA9BEC14509780F53 /* mod.rs */ = {isa = PBXFileReference; path = mod.rs; sourceTree = "<group>"; };
+		F85F4DC640463E83ACD7ED2F /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		F9E97BB715830FC876FA80BE /* WebKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WebKit.framework; path = System/Library/Frameworks/WebKit.framework; sourceTree = SDKROOT; };
+		FBFCF4075DCF0FDFEF967C1C /* health.rs */ = {isa = PBXFileReference; path = health.rs; sourceTree = "<group>"; };
+		FDE6D85A6D05E08089C5B94A /* ids.rs */ = {isa = PBXFileReference; path = ids.rs; sourceTree = "<group>"; };
+		FF2F399324ACD138F2C96DA6 /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		BA5A5797ADBC177E3965628F /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				07DD09D38DBF8957BF9E3F0F /* libapp.a in Frameworks */,
+				BB48A740661660BC80AB956B /* CoreGraphics.framework in Frameworks */,
+				751F8866ABE0B226E05526A6 /* Metal.framework in Frameworks */,
+				2DA63E299112A82401BCED2F /* MetalKit.framework in Frameworks */,
+				90C2C15BA97DB5AFECAB2A32 /* QuartzCore.framework in Frameworks */,
+				7945FB13D84FA63B2BFD708B /* Security.framework in Frameworks */,
+				A0D23E58D24E1A93C91AC72D /* UIKit.framework in Frameworks */,
+				BDBE991C8816AC9FAF269F76 /* WebKit.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		0799651C8B9FECE48C3FECF4 = {
+			isa = PBXGroup;
+			children = (
+				E6A9C77FC70BDF26D2B77878 /* assets */,
+				F85F4DC640463E83ACD7ED2F /* Assets.xcassets */,
+				A395B0165EF58BD1FC1E082E /* LaunchScreen.storyboard */,
+				5C3848093AD6B515081DCD7E /* Externals */,
+				711D56BBE81547CBA79D7CB1 /* jmcomic-downloader_iOS */,
+				BF945AAD916DD261B51E941A /* Sources */,
+				A97D1E69B0EA6BAB0EB608DB /* src */,
+				726F667A203E645715C64065 /* Frameworks */,
+				E9907B1A8A83FE3F43BB909F /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		0BAA81970EC0B46220E20453 /* bindings */ = {
+			isa = PBXGroup;
+			children = (
+				D521074B64D818514B15D694 /* bindings.h */,
+			);
+			path = bindings;
+			sourceTree = "<group>";
+		};
+		32F0BFD4C7D6E299F17DBAFF /* guard */ = {
+			isa = PBXGroup;
+			children = (
+				201281FD37452D5DDC28EC71 /* classify.rs */,
+				FBFCF4075DCF0FDFEF967C1C /* health.rs */,
+				6F1179623231C250E5F2D6A0 /* mod.rs */,
+				7A77A16FEFAF0525C64026A2 /* pacer.rs */,
+			);
+			path = guard;
+			sourceTree = "<group>";
+		};
+		5C3848093AD6B515081DCD7E /* Externals */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			path = Externals;
+			sourceTree = "<group>";
+		};
+		6EE4F2FFFB3C67EEDBE88850 /* types */ = {
+			isa = PBXGroup;
+			children = (
+				015AC04C433B183230ACE1C4 /* chapter_info.rs */,
+				ACAEE670342E724C75922994 /* comic_check_report.rs */,
+				9BB2AC634435A64147A65F38 /* comic_info.rs */,
+				77241CBD01AF5F7CB4E2EB8D /* comic.rs */,
+				A897FAB9969C71B8DF0AFFD8 /* download_format.rs */,
+				7BDAE30744AED4929DAB950B /* favorite_sort.rs */,
+				AE2E371CCA47BF528EF50C50 /* get_favorite_result.rs */,
+				7E89F9C604BCF82E13A668A1 /* get_weekly_result.rs */,
+				291E1CA1AF012132B9C72B6F /* log_metadata.rs */,
+				D4D38E2855BA4FA965D1518F /* proxy_mode.rs */,
+				4E71D06857CADCC46575400B /* search_mode.rs */,
+				F62355739C3687DB574DFCE5 /* search_result.rs */,
+				69E85B3C7C5C37B08F77D903 /* search_sort.rs */,
+			);
+			path = types;
+			sourceTree = "<group>";
+		};
+		711D56BBE81547CBA79D7CB1 /* jmcomic-downloader_iOS */ = {
+			isa = PBXGroup;
+			children = (
+				3F8A18FDD364C0F1DED14B75 /* Info.plist */,
+				6576C1E84A1726165AF5B20A /* jmcomic-downloader_iOS.entitlements */,
+			);
+			path = "jmcomic-downloader_iOS";
+			sourceTree = "<group>";
+		};
+		726F667A203E645715C64065 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				881578ACFE578809B26499C8 /* CoreGraphics.framework */,
+				CB241ADFC13F473DA9212405 /* libapp.a */,
+				85B964D2807AF18D8C7246FF /* Metal.framework */,
+				0CCA41E3351303A38205A455 /* MetalKit.framework */,
+				AA0B689D5221A94D1CC2FAF3 /* QuartzCore.framework */,
+				FF2F399324ACD138F2C96DA6 /* Security.framework */,
+				8AF0E213CF1F56A00425908C /* UIKit.framework */,
+				F9E97BB715830FC876FA80BE /* WebKit.framework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		73CBA864B8C3045F780C84D4 /* responses */ = {
+			isa = PBXGroup;
+			children = (
+				67F41EEBF87204819BA10A72 /* get_chapter_resp_data.rs */,
+				E12AB5C043EE468E2C132597 /* get_comic_resp_data.rs */,
+				C454A0EEF93722AC46AB7D3B /* get_favorite_resp_data.rs */,
+				734EDA2B647DC7969C556087 /* get_user_profile_resp_data.rs */,
+				2FF06621A2263B15C6A78763 /* get_weekly_info_resp_data.rs */,
+				5C2BE2A7B613F1304F2EDDD3 /* get_weekly_resp_data.rs */,
+				F4AB87F1D854B71919DA1411 /* search_resp.rs */,
+				65ECE1EB3458878C084E5419 /* toggle_favorite_resp_data.rs */,
+			);
+			path = responses;
+			sourceTree = "<group>";
+		};
+		7E21C8135B9BDB7BA89EAB1D /* local_api */ = {
+			isa = PBXGroup;
+			children = (
+				36DBB8F10A4558D09C8B5593 /* endpoints.rs */,
+				F6BD98042ED983D7F5535D8E /* mod.rs */,
+			);
+			path = local_api;
+			sourceTree = "<group>";
+		};
+		8B8AA2C9DEDE306D21A01115 /* export */ = {
+			isa = PBXGroup;
+			children = (
+				A50124F81B044F81CD31298B /* cbz.rs */,
+				D8D7D134614778DE997C2008 /* pdf.rs */,
+			);
+			path = export;
+			sourceTree = "<group>";
+		};
+		A97D1E69B0EA6BAB0EB608DB /* src */ = {
+			isa = PBXGroup;
+			children = (
+				71EC1835363B998F2F33AE20 /* comic_delete.rs */,
+				6F38BB66A36E3B5F54DC9FE7 /* commands.rs */,
+				740F521F5D386B1A3742D373 /* config.rs */,
+				1B11B76B969A9AF89B98CA83 /* downloader.rs */,
+				CB86CFDF89EEDE049A4236B4 /* errors.rs */,
+				A7F490314C71D5BEB20F89FC /* events.rs */,
+				F0161A55E5F672A5177BE312 /* export.rs */,
+				0CEEB66AACAEEF925C833BB1 /* extensions.rs */,
+				65FCBD059FEBFBF3955D88C2 /* image_fetch.rs */,
+				BB709FBF53C14DCB2A2ACD52 /* jm_client.rs */,
+				E31DE34D3AA4D856E2C1A9E2 /* lib.rs */,
+				4B086AEAE3D1F3470D5E15DF /* log_hub.rs */,
+				3645149D4CAA411AAC73780C /* logger.rs */,
+				9409621DE7D15E12FC9B142E /* main.rs */,
+				6015795B1622499F9D3B266B /* responses.rs */,
+				91CB222E88D527D8D2DA0444 /* types.rs */,
+				9F568B647EA9059DAE8C3A36 /* utils.rs */,
+				A9C99360383AF207B0C6BAEE /* downloader */,
+				8B8AA2C9DEDE306D21A01115 /* export */,
+				32F0BFD4C7D6E299F17DBAFF /* guard */,
+				7E21C8135B9BDB7BA89EAB1D /* local_api */,
+				E61373672398962267CE5BF5 /* reader */,
+				73CBA864B8C3045F780C84D4 /* responses */,
+				C0015D9BA019F3C1898B697D /* source */,
+				6EE4F2FFFB3C67EEDBE88850 /* types */,
+			);
+			name = src;
+			path = ../../src;
+			sourceTree = "<group>";
+		};
+		A9C99360383AF207B0C6BAEE /* downloader */ = {
+			isa = PBXGroup;
+			children = (
+				9037B071D432FDA144B44B37 /* download_img_task.rs */,
+				EB801D9C3C6B59BA59746228 /* download_manager.rs */,
+				1C53716C6A41F0B8EF1F887E /* download_task_state.rs */,
+				C5F7C574D29711BDA0A2A46B /* download_task.rs */,
+				435751FA7AB82EA678A4E672 /* queue_store.rs */,
+				23118D6524691EE6544A89BF /* resolve.rs */,
+			);
+			path = downloader;
+			sourceTree = "<group>";
+		};
+		BF945AAD916DD261B51E941A /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				D0061A96639053DEFFFB13AA /* jmcomic-downloader */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		C0015D9BA019F3C1898B697D /* source */ = {
+			isa = PBXGroup;
+			children = (
+				C25936FE15D68E65C469EF58 /* commands.rs */,
+				A54ECB9844E1DC0E97348363 /* download.rs */,
+				5548D174DBA6FDFF9431850C /* http.rs */,
+				FDE6D85A6D05E08089C5B94A /* ids.rs */,
+				67B403B6EEBB71AC2B35299A /* mod.rs */,
+				E09CFFFC40049E9DE532EB6C /* store.rs */,
+				03AD94A675A713B6BF656B77 /* types.rs */,
+			);
+			path = source;
+			sourceTree = "<group>";
+		};
+		D0061A96639053DEFFFB13AA /* jmcomic-downloader */ = {
+			isa = PBXGroup;
+			children = (
+				C5D14F958AC45DADC769A7B4 /* main.mm */,
+				0BAA81970EC0B46220E20453 /* bindings */,
+			);
+			path = "jmcomic-downloader";
+			sourceTree = "<group>";
+		};
+		E61373672398962267CE5BF5 /* reader */ = {
+			isa = PBXGroup;
+			children = (
+				396EF220110D8502ABF13364 /* commands.rs */,
+				F733134BA9BEC14509780F53 /* mod.rs */,
+				0184E5173A32BB566E8F7DC0 /* session.rs */,
+			);
+			path = reader;
+			sourceTree = "<group>";
+		};
+		E9907B1A8A83FE3F43BB909F /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				E8948892C06F8F6893ABE55E /* jmcomic-downloader_iOS.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		0E3E25A372FB7FBC4C175231 /* jmcomic-downloader_iOS */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 86BD4DD4E88358DCDE517F9A /* Build configuration list for PBXNativeTarget "jmcomic-downloader_iOS" */;
+			buildPhases = (
+				EC786EEDCD9DB6596CE177C3 /* Build Rust Code */,
+				E3BE073BB3AC267A3A79C499 /* Sources */,
+				4249F3F091DEA251050E58B8 /* Resources */,
+				BA5A5797ADBC177E3965628F /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "jmcomic-downloader_iOS";
+			packageProductDependencies = (
+			);
+			productName = "jmcomic-downloader_iOS";
+			productReference = E8948892C06F8F6893ABE55E /* jmcomic-downloader_iOS.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		BE4751C53A5264BE594AC479 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					0E3E25A372FB7FBC4C175231 = {
+						DevelopmentTeam = 6FC8FS3MV9;
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 509F59D6C791DA1167BFD8E2 /* Build configuration list for PBXProject "jmcomic-downloader" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 0799651C8B9FECE48C3FECF4;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = E9907B1A8A83FE3F43BB909F /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				0E3E25A372FB7FBC4C175231 /* jmcomic-downloader_iOS */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		4249F3F091DEA251050E58B8 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6448CEE2ED277C97EE435A71 /* Assets.xcassets in Resources */,
+				D8ACCB608FF2E1F969F36278 /* LaunchScreen.storyboard in Resources */,
+				A09D6F9DA9BAB59EDCA64C03 /* assets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		EC786EEDCD9DB6596CE177C3 /* Build Rust Code */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Build Rust Code";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(SRCROOT)/Externals/x86_64/${CONFIGURATION}/libapp.a",
+				"$(SRCROOT)/Externals/arm64/${CONFIGURATION}/libapp.a",
+				"$(SRCROOT)/Externals/arm64-sim/${CONFIGURATION}/libapp.a",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "pnpm tauri ios xcode-script -v --platform ${PLATFORM_DISPLAY_NAME:?} --sdk-root ${SDKROOT:?} --framework-search-paths \"${FRAMEWORK_SEARCH_PATHS:?}\" --header-search-paths \"${HEADER_SEARCH_PATHS:?}\" --gcc-preprocessor-definitions \"${GCC_PREPROCESSOR_DEFINITIONS:-}\" --configuration ${CONFIGURATION:?} ${FORCE_COLOR} ${ARCHS:?}";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		E3BE073BB3AC267A3A79C499 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				2F6B69E52E99AFE9CA1A7B39 /* main.mm in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		59D7B24D4F37647FA45EF47B /* debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
+				ARCHS = (
+					arm64,
+					"arm64-sim",
+				);
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = "jmcomic-downloader_iOS/jmcomic-downloader_iOS.entitlements";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 6FC8FS3MV9;
+				ENABLE_BITCODE = NO;
+				"EXCLUDED_ARCHS[sdk=iphoneos*]" = "arm64-sim x86_64";
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = arm64;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\".\"",
+				);
+				INFOPLIST_FILE = "jmcomic-downloader_iOS/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				"LIBRARY_SEARCH_PATHS[arch=arm64-sim]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64-sim/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(TOOLCHAIN_DIR)/usr/lib/swift/$(PLATFORM_NAME) $(TOOLCHAIN_DIR)/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(TOOLCHAIN_DIR)/usr/lib/swift/$(PLATFORM_NAME) $(TOOLCHAIN_DIR)/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(TOOLCHAIN_DIR)/usr/lib/swift/$(PLATFORM_NAME) $(TOOLCHAIN_DIR)/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.lanyeeee.jmcomic-downloader;
+				PRODUCT_NAME = "漫畫下載器";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALID_ARCHS = "arm64  arm64-sim";
+			};
+			name = debug;
+		};
+		7DCFFB191D9E3CF4A2035E91 /* release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = release;
+		};
+		D635AED76B02E51AD77D392C /* debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = debug;
+		};
+		DBE7FB91C7BA0BFFFDD5F23D /* release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
+				ARCHS = (
+					arm64,
+					"arm64-sim",
+				);
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = "jmcomic-downloader_iOS/jmcomic-downloader_iOS.entitlements";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 6FC8FS3MV9;
+				ENABLE_BITCODE = NO;
+				"EXCLUDED_ARCHS[sdk=iphoneos*]" = "arm64-sim x86_64";
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = arm64;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\".\"",
+				);
+				INFOPLIST_FILE = "jmcomic-downloader_iOS/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				"LIBRARY_SEARCH_PATHS[arch=arm64-sim]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64-sim/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(TOOLCHAIN_DIR)/usr/lib/swift/$(PLATFORM_NAME) $(TOOLCHAIN_DIR)/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(TOOLCHAIN_DIR)/usr/lib/swift/$(PLATFORM_NAME) $(TOOLCHAIN_DIR)/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(TOOLCHAIN_DIR)/usr/lib/swift/$(PLATFORM_NAME) $(TOOLCHAIN_DIR)/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.lanyeeee.jmcomic-downloader;
+				PRODUCT_NAME = "漫畫下載器";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALID_ARCHS = "arm64  arm64-sim";
+			};
+			name = release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		509F59D6C791DA1167BFD8E2 /* Build configuration list for PBXProject "jmcomic-downloader" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D635AED76B02E51AD77D392C /* debug */,
+				7DCFFB191D9E3CF4A2035E91 /* release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = debug;
+		};
+		86BD4DD4E88358DCDE517F9A /* Build configuration list for PBXNativeTarget "jmcomic-downloader_iOS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				59D7B24D4F37647FA45EF47B /* debug */,
+				DBE7FB91C7BA0BFFFDD5F23D /* release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = BE4751C53A5264BE594AC479 /* Project object */;
+}
