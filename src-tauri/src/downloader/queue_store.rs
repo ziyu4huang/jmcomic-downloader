@@ -192,7 +192,9 @@ pub fn restore_target(state: DownloadTaskState) -> Option<(DownloadTaskState, bo
     }
 }
 
+// 测试里先Default再逐个字段赋值比超长的结构体字面量好读
 #[cfg(test)]
+#[allow(clippy::field_reassign_with_default)]
 mod tests {
     use std::collections::HashMap;
     use std::path::PathBuf;

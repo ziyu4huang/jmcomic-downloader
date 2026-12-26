@@ -104,13 +104,21 @@ fn handle_read_request(sessions: &ReaderSessions, uri_path: &str) -> tauri::http
     };
 
     match result {
-        Ok((bytes, mime)) => tauri::http::Response::builder()
-            .status(StatusCode::OK)
-            .header(header::CONTENT_TYPE, mime)
-            // 让webview里的fetch(用于PDF整档)能跨域读到数据
-            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
-            .body(Cow::Owned(bytes))
-            .unwrap_or_else(|_| text_response(StatusCode::INTERNAL_SERVER_ERROR, "构造响应失败".to_string())),
+        Ok((bytes, mime)) => {
+            let mut builder = tauri::http::Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, mime)
+                // 让webview里的fetch(用于PDF整档)能跨域读到数据
+                .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*");
+            // 页面图片的URL带会话token，同一会话里内容不会变: 允许webview缓存，
+            // 预热的页面真正显示时就不必再解一次zip(CBZ)再读一遍文件
+            if page_part != "file" {
+                builder = builder.header(header::CACHE_CONTROL, "private, max-age=31536000, immutable");
+            }
+            builder
+                .body(Cow::Owned(bytes))
+                .unwrap_or_else(|_| text_response(StatusCode::INTERNAL_SERVER_ERROR, "构造响应失败".to_string()))
+        }
         Err(err) => {
             let err_title = "阅读器读取页面失败";
             let message = err.to_message();

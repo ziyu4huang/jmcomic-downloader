@@ -319,11 +319,17 @@ impl DownloadTask {
 
         // 人工请求的重解析(retry-failed置位)：尝试开头先换上新链接，绕过每源门控。
         // 失败了也不拦流程，照常按(可能过期的)链接继续试
-        if self.resolve_requested.swap(false, Ordering::Relaxed) {
-            self.re_resolve_links(true).await;
+        if self.resolve_requested.swap(false, Ordering::Relaxed) && self.re_resolve_links(true).await {
+            // 换了新链接、临时目录已被清空: 上面的磁盘校准作废，图片计数按清空后的实况重新校准
+            let resumable = self
+                .chapter_info
+                .get_temp_download_dir()
+                .map(|dir| count_resumable_images(&dir, extension))
+                .unwrap_or(0);
+            self.downloaded_img_count.store(resumable, Ordering::Relaxed);
         }
 
-        if let Err(err) = self.comic.save_comic_metadata() {
+        if let Err(err) = self.comic.merge_comic_metadata_to_disk() {
             let err_title = "保存元数据失败";
             let message = err.to_message();
             tracing::error!(err_title, message);
@@ -450,9 +456,11 @@ impl DownloadTask {
         }
 
         // 把下载完成时的图片总数记进章节元数据，之后`检查`功能靠它判断章节是否完整
-        let mut chapter_meta = self.chapter_info.as_ref().clone();
-        chapter_meta.expected_img_count = Some(total_img_count);
-        if let Err(err) = chapter_meta.save_chapter_metadata() {
+        let chapter_meta = self.chapter_info.as_ref().clone();
+        // 只更新图片总数这一个字段，磁盘上已有的导出标记等保持不变
+        if let Err(err) = chapter_meta.update_chapter_metadata(|metadata| {
+            metadata.insert("expectedImgCount".to_string(), total_img_count.into());
+        }) {
             let err_title = "保存章节元数据失败";
             let message = err.to_message();
             tracing::error!(err_title, message);
@@ -582,17 +590,20 @@ impl DownloadTask {
                     tracing::info!(
                         err_title = "重新解析后链接没有变化",
                         message = format!(
-                            "`{}`(chapter_id={chapter_id})解析出的链接与之前完全相同，维持现状继续重试",
+                            "`{}`(chapter_id={chapter_id})解析出的链接与之前完全相同，沿用临时目录继续重试",
                             self.chapter_info.chapter_title
                         )
                     );
-                    let now = std::time::Instant::now();
+                    // 链接没变也要采纳这次解析的结果: 图片地址不变但会过期的cookie/token
+                    // 在请求头里，不换的话会一直带着旧请求头重试到失败
+                    self.replace_resolved(new_resolved);
+                    self.app.get_download_manager().mark_queue_dirty();
                     manager
-                        .resolve_gates
-                        .write()
-                        .entry(source_key)
-                        .or_default()
-                        .record_success();
+                    .resolve_gates
+                    .write()
+                    .entry(source_key)
+                    .or_default()
+                    .record_success();
                     return false;
                 }
                 // 链接变了: 清空临时目录防序号错位(宁可整章重下也不下错图)
@@ -615,13 +626,12 @@ impl DownloadTask {
                         self.chapter_info.chapter_title
                     )
                 );
-                let now = std::time::Instant::now();
                 manager
-                    .resolve_gates
-                    .write()
-                    .entry(source_key)
-                    .or_default()
-                    .record_success();
+                .resolve_gates
+                .write()
+                .entry(source_key)
+                .or_default()
+                .record_success();
                 true
             }
             Some(ResolveResponse::Failed(reason)) => {
@@ -818,6 +828,37 @@ impl DownloadTask {
             Err(err) => {
                 let err_title = "获取图片下载链接失败";
                 let message = err.to_message();
+
+                // 取链接的请求被guard挡住(站点冷却/半开探测中): 不算失败，等冷却结束后重新排队。
+                // 以前任何错误都直接Failed，一次JM冷却会把队列里的章节在几秒内全部刷成失败
+                let source_guard = self.app.get_source_guard().inner().clone();
+                let source_key = guard::source_key(&self.comic);
+                if !source_guard.wait_ready(&source_key, Duration::ZERO).await {
+                    let cooldown_left = source_guard
+                        .snapshot()
+                        .into_iter()
+                        .find(|health| health.source_key == source_key)
+                        .and_then(|health| health.cooldown_until_epoch_ms)
+                        .map(|until_epoch_ms| {
+                            let now_epoch_ms = crate::utils::epoch_millis();
+                            until_epoch_ms.saturating_sub(now_epoch_ms)
+                        })
+                        .unwrap_or(0);
+                    let backoff = Duration::from_millis(cooldown_left.max(1000)) + Duration::from_secs(1);
+                    tracing::warn!(
+                        err_title = "站点冷却中，章节稍后重新排队",
+                        message = format!(
+                            "`{}`取图片链接被下载保护挡住({message})，约{}秒后自动继续(不计入重试次数)",
+                            self.chapter_info.chapter_title,
+                            backoff.as_secs()
+                        )
+                    );
+                    *self.retry_at.lock() = Some(tokio::time::Instant::now() + backoff);
+                    self.set_state(DownloadTaskState::Pending);
+                    self.emit_download_task_update_event();
+                    return None;
+                }
+
                 tracing::error!(err_title, message);
 
                 self.set_state(DownloadTaskState::Failed);
@@ -853,6 +894,18 @@ impl DownloadTask {
                 })
             })
             .collect();
+
+        // 链接全被滤掉(章节一张webp/gif都没有)时不能当成功: 否则会以0页标记Completed
+        if urls_with_block_num.is_empty() {
+            let err_title = "章节没有可下载的图片";
+            let message = format!("`{}`的图片列表里没有webp/gif页面", self.chapter_info.chapter_title);
+            tracing::error!(err_title, message);
+
+            self.set_state(DownloadTaskState::Failed);
+            self.emit_download_task_update_event();
+
+            return None;
+        }
 
         tracing::trace!("获取图片链接成功");
 

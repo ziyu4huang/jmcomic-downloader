@@ -12,6 +12,7 @@ const zhTW: typeof zhCN = {
     tags: '標籤：{tags}',
     status: '狀態：{status}',
     openDownloadDir: '開啟下載目錄',
+    back: '返回',
   },
 
   tabs: {
@@ -19,7 +20,6 @@ const zhTW: typeof zhCN = {
     favorite: '收藏夾',
     weekly: '每週必看',
     downloaded: '本地庫存',
-    source: '漫畫源',
     chapter: '章節詳情',
   },
 
@@ -27,7 +27,7 @@ const zhTW: typeof zhCN = {
     login: '登入',
     log: '日誌',
     about: '關於',
-    configSaved: '設定已儲存',
+    configSaveFailed: '儲存設定失敗',
     autoLoginSuccess: '自動登入成功',
   },
 
@@ -47,8 +47,12 @@ const zhTW: typeof zhCN = {
       view: '最多點擊',
       picture: '最多圖片',
       like: '最多愛心',
+      label: '排序方式',
     },
     inputLabel: '關鍵字',
+    inputLabelTouch: '輸入關鍵字',
+    emptyPrompt: '輸入關鍵字搜尋，也可以直接貼上JM號或連結',
+    emptyPromptSource: '輸入關鍵字搜尋，或切到「每週必看」瀏覽這個漫畫源的清單',
     aria: '搜尋',
     warn: {
       inProgress: '有搜尋正在進行，請稍後再試',
@@ -67,12 +71,14 @@ const zhTW: typeof zhCN = {
       updateTime: '更新時間',
     },
     folderAll: '全部',
-    syncButton: '收藏不對點我',
+    folderAria: '收藏夾資料夾',
+    sortAria: '收藏夾排序',
+    syncButton: '同步收藏夾',
     syncDone: '收藏夾已同步',
-    updateComics: '更新漫畫',
-    deprecated: '已棄用，請改用{local}裡的{update}按鈕',
     emptyNoSource: '請先在`漫畫源管理`裡啟用一個漫畫源',
     emptyNoFavorites: '還沒有收藏，在搜尋或每週必看裡點漫畫卡片右上角的星號收藏',
+    loginRequired: '登入後可以查看JM的收藏夾',
+    emptyList: '這個收藏夾裡還沒有漫畫',
     downloadAllButton: '下載整個收藏夾',
     gettingFavorites: '正在取得收藏夾',
     gettingFavoritesProgress: '正在取得收藏夾中的漫畫({current}/{total})',
@@ -108,11 +114,12 @@ const zhTW: typeof zhCN = {
     },
     exportCbz: '匯出cbz',
     exportPdf: '匯出pdf',
-    hintDrag: '左鍵拖曳進行框選，右鍵開啟選單',
-    hintDragTouch: '拖曳進行框選',
-    hintButtons: '右邊的按鈕作用於勾選項',
     stats: '共 {comics} 部漫畫，已下載 {progress} 話',
     chapterProgress: '已下載 {done}/{total} 話',
+    checkPage: '全選本頁',
+    checkedCount: '已勾選 {count} 本',
+    empty: '本機庫存是空的，下載過的漫畫會出現在這裡',
+    checkComic: '勾選《{title}》',
     exportedCbz: '匯出cbz',
     exportedPdf: '匯出pdf',
     deleteComic: '刪除這本漫畫',
@@ -127,6 +134,11 @@ const zhTW: typeof zhCN = {
     uncheck: '取消勾選',
     selectAll: '全選',
     uncheckAll: '取消全選',
+    invert: '反選',
+  },
+
+  selectionBar: {
+    selectAllHint: '勾選列表裡全部 {count} 個可操作的章節',
   },
 
   updateComics: {
@@ -148,19 +160,21 @@ const zhTW: typeof zhCN = {
   },
 
   chapter: {
-    empty: '請先選擇漫畫(搜尋、收藏夾、每週必看、本地庫存、漫畫源)',
+    empty: '請先選擇一本漫畫(搜尋、收藏夾、每週必看、本機庫存)',
     sourceTag: '漫畫源：{name}',
     mode: {
       download: '下載',
       export: '匯出',
+      label: '章節面板',
     },
     check: '檢查',
     refresh: '重新整理',
     downloadChecked: '下載勾選章節',
+    downloadQueued: '已為 {count} 個章節建立下載任務',
+    downloadQueueFailed: '建立下載任務失敗',
     readChapter: '閱讀此話',
     abnormalMark: '非正常章節(番外/公告等)',
     selectedCount: '已選 {count} 章',
-    pageOf: '第{page}頁/共{total}頁',
     sort: {
       label: '章節排序',
       site: '順向(原始)',
@@ -196,6 +210,7 @@ const zhTW: typeof zhCN = {
       legendPdfOnly: '僅 曾匯出過PDF',
       legendCbzOnly: '僅 曾匯出過CBZ',
       legendBoth: '曾匯出過PDF+CBZ',
+      legend: '底色說明',
     },
     metaFix: {
       title: '修正元資料',
@@ -238,8 +253,6 @@ const zhTW: typeof zhCN = {
       completed: '已完成',
       export: '匯出進度',
     },
-    hintDblclick: '左鍵拖曳進行框選，右鍵開啟選單，雙擊暫停/繼續',
-    hintDblclickTouch: '拖曳框選，雙擊暫停/繼續',
     summary: {
       none: '無進行中任務',
       active: '{count} 個任務 · {done}/{total} 張',
@@ -260,8 +273,10 @@ const zhTW: typeof zhCN = {
     resumeAll: '全部恢復({count})',
     resumeAllDone: '已恢復{count}個任務',
     restored: '已恢復{count}個上次未完成的下載任務，正在繼續下載',
-    hintDrag: '左鍵拖曳進行框選，右鍵開啟選單',
-    hintDragTouch: '拖曳進行框選',
+    rowHint: '雙擊暫停/繼續',
+    selectTask: '勾選任務：{title}',
+    selectedCount: '已勾選 {count} 個任務',
+    emptyUncompleted: '沒有進行中的下載任務',
     menu: {
       selectAll: '全選',
       resume: '繼續',
@@ -279,6 +294,9 @@ const zhTW: typeof zhCN = {
       pdfMergeFailed: 'PDF合併失敗',
       pdfMergeDone: 'PDF合併完成',
       openExportDir: '開啟匯出目錄',
+      recordCount: '共 {count} 條匯出記錄',
+      removeRecords: '移除 {count} 條記錄',
+      empty: '還沒有匯出記錄',
     },
   },
 

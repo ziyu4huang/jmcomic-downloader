@@ -68,17 +68,56 @@ impl Config {
         let config_path = app_data_dir.join("config.json");
 
         let config = if config_path.exists() {
-            let config_string = std::fs::read_to_string(config_path)?;
-            match serde_json::from_str(&config_string) {
+            let Ok(config_string) = std::fs::read_to_string(&config_path) else {
+                // 读不出来(不是文件/权限): 保留现场，用默认配置但不去覆盖它
+                tracing::error!(
+                    err_title = "读取配置文件失败",
+                    message = format!("`{}`，本次使用默认配置", config_path.display())
+                );
+                return Ok(Config::default(&app_data_dir).sanitized());
+            };
+            match serde_json::from_str::<Config>(&config_string) {
                 // 如果能够直接解析为Config，则直接返回
                 Ok(config) => config,
                 // 否则，将默认配置与文件中已有的配置合并
                 // 以免新版本添加了新的配置项，用户升级到新版本后，所有配置项都被重置
-                Err(_) => Config::merge_config(&config_string, &app_data_dir),
+                Err(_) => match Config::merge_config(&config_string, &app_data_dir) {
+                    Some(config) => config,
+                    None => {
+                        // 整个文件不是合法JSON(多半是保存时被杀/断电留下的半截文件)。
+                        // 以前会静默换成默认配置并立刻覆盖回去，账号/代理/目录全部丢失；
+                        // 现在把坏文件改名留底，再从默认配置开始
+                        let broken_path = config_path.with_file_name(format!(
+                            "config.json.broken-{}",
+                            std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .unwrap_or_default()
+                                .as_secs()
+                        ));
+                        if let Err(err) = std::fs::rename(&config_path, &broken_path) {
+                            tracing::error!(
+                                err_title = "配置文件损坏且无法改名留底",
+                                message = format!("`{}`: {err}", config_path.display())
+                            );
+                            // 改不了名就不覆盖: 用默认配置运行，但不写盘
+                            return Ok(Config::default(&app_data_dir).sanitized());
+                        }
+                        tracing::warn!(
+                            err_title = "配置文件损坏，已改名留底",
+                            message = format!(
+                                "`{}`不是合法JSON，已改名为`{}`；本次使用默认配置，需要的话可以对照它把设置改回来",
+                                config_path.display(),
+                                broken_path.display()
+                            )
+                        );
+                        Config::default(&app_data_dir)
+                    }
+                },
             }
         } else {
             Config::default(&app_data_dir)
         };
+        let config = config.sanitized();
         config.save(app)?;
         Ok(config)
     }
@@ -87,8 +126,20 @@ impl Config {
         let resource_dir = app.path().app_data_dir()?;
         let config_path = resource_dir.join("config.json");
         let config_string = serde_json::to_string_pretty(self)?;
-        std::fs::write(config_path, config_string)?;
+        // 原子写: 配置在每次改动和每次启动时都会写，写到一半被杀不能留下半截文件
+        crate::utils::write_atomic(&config_path, config_string.as_bytes())?;
         Ok(())
+    }
+
+    /// 把不合法的数值收回可用的范围(配置文件可以手工改，本机API也能整体替换)。
+    /// 并发数为0会造出零许可的信号量，所有下载永远排队
+    #[must_use]
+    pub fn sanitized(mut self) -> Self {
+        self.chapter_concurrency = self.chapter_concurrency.max(1);
+        self.img_concurrency = self.img_concurrency.max(1);
+        self.source_chapter_concurrency = self.source_chapter_concurrency.max(1);
+        self.create_pdf_concurrency = self.create_pdf_concurrency.max(1);
+        self
     }
 
     pub fn get_api_domain(&self) -> String {
@@ -102,26 +153,23 @@ impl Config {
         }
     }
 
-    fn merge_config(config_string: &str, app_data_dir: &Path) -> Config {
-        let Ok(mut json_value) = serde_json::from_str::<serde_json::Value>(config_string) else {
-            return Config::default(app_data_dir);
+    /// 把文件里已有的配置项盖在默认配置上(新版本新增的项用默认值)。
+    /// 文件不是JSON对象、或字段类型对不上时返回`None`(由调用方决定怎么处置坏文件)
+    fn merge_config(config_string: &str, app_data_dir: &Path) -> Option<Config> {
+        let serde_json::Value::Object(mut map) =
+            serde_json::from_str::<serde_json::Value>(config_string).ok()?
+        else {
+            return None;
         };
-        let serde_json::Value::Object(ref mut map) = json_value else {
-            return Config::default(app_data_dir);
-        };
-        let Ok(default_config_value) = serde_json::to_value(Config::default(app_data_dir)) else {
-            return Config::default(app_data_dir);
-        };
-        let serde_json::Value::Object(default_map) = default_config_value else {
-            return Config::default(app_data_dir);
+        let serde_json::Value::Object(default_map) =
+            serde_json::to_value(Config::default(app_data_dir)).ok()?
+        else {
+            return None;
         };
         for (key, value) in default_map {
             map.entry(key).or_insert(value);
         }
-        let Ok(config) = serde_json::from_value(json_value) else {
-            return Config::default(app_data_dir);
-        };
-        config
+        serde_json::from_value(serde_json::Value::Object(map)).ok()
     }
 
     fn default(app_data_dir: &Path) -> Config {

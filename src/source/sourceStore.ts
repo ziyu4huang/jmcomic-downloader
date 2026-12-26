@@ -8,7 +8,7 @@ import type { Ref } from 'vue'
 import { commands } from '../bindings.ts'
 import type { ChapterInfo, Comic, JsonValue, ResolveChapterRequest, SourceFavoriteItem, SourceImage } from '../bindings.ts'
 import { extractorHost } from './extractorHost.ts'
-import { runResolveQueue } from './resolveQueue.ts'
+import { runResolveQueue, type ResolveQueueResult } from './resolveQueue.ts'
 import { builtinTemplates } from './templates/index.ts'
 import { builtinId, mergeSources } from './builtinSources.ts'
 import type { InvokeFailure, InvokeInput, InvokeOutcome } from './extractorHost.ts'
@@ -37,6 +37,8 @@ const EMPTY_META: ExtractorMeta = {
 export const JM_NATIVE_SOURCE_ID = 'jm'
 
 /** 封面的data url缓存，key为漫画源ID加封面地址 */
+/** 封面缓存最多留这么多张(按放入顺序淘汰最旧的) */
+const COVER_CACHE_MAX = 300
 const coverCache = new Map<string, Promise<string | undefined>>()
 
 /** 漫画所属的漫画源，以及这本漫画在来源站点上的ID */
@@ -75,22 +77,12 @@ export const useSourceStore = defineStore('sourceStore', () => {
   const store = useStore()
 
   const sources = ref<Source[]>([])
-  const currentSourceId = ref<string>()
   /** key为extractor脚本内容，value为脚本的元信息 */
   const metas = ref<Map<string, ExtractorMeta>>(new Map())
   /** key为extractor脚本内容，value为元信息获取失败的原因 */
   const metaErrors = ref<Map<string, string>>(new Map())
   /** 每个漫画源持久化的state */
   const states = ref<Map<string, Record<string, JsonValue>>>(new Map())
-  /** 当前漫画源的搜索结果 */
-  const comics = ref<SourceComicSummary[]>([])
-  const hasMore = ref(false)
-  const searchPage = ref(1)
-  const searching = ref(false)
-  /** 搜索结果的序号: 切源/换关键词后旧请求的结果作废，只有最新一次的写入生效 */
-  let searchSeq = 0
-  /** 正在进行的搜索个数(`search`/`searchAuthor`/`latest`共用一个spinner) */
-  const searchInFlight = { value: 0 }
   /** `章节详情`分页中选中的漫画在来源站点上的详情(封面地址等) */
   const pickedDetail = ref<SourceComicDetail>()
 
@@ -112,9 +104,15 @@ export const useSourceStore = defineStore('sourceStore', () => {
   const browseListComics = ref<SourceComicSummary[]>([])
   const browseListHasMore = ref(false)
   const browseListPage = ref(1)
-  /** 每周必看分页当前显示的清单ID(由WeeklyPane回填，本机API的状态快照用) */
+  /** 每周必看分页当前显示的清单ID */
   const browseListId = ref<string>()
-  /** 每个漫画源声明的清单，key为漫画源ID */
+  /** 当前浏览的漫画源声明的清单(每周必看分页的标签)，换源时整体替换 */
+  const browseLists = ref<SourceListDef[]>([])
+  /** 清单定义加载过一次之后才显示空状态，避免闪一下`没有清单` */
+  const browseListsLoaded = ref<boolean>(false)
+  /** 各筛选项当前选中的值 */
+  const browseListFilters = ref<Record<string, string>>({})
+  /** 每个漫画源声明的清单，key为漫画源脚本内容 */
   const listDefs = ref<Map<string, SourceListDef[]>>(new Map())
   /** 本地收藏的漫画 */
   const favorites = ref<SourceFavoriteItem[]>([])
@@ -122,11 +120,12 @@ export const useSourceStore = defineStore('sourceStore', () => {
 
   /** 浏览分页当前漫画源的状态快照(本机API用): 选中的漫画源、它的清单、每周必看正在显示的内容 */
   function browseSnapshot() {
-    const defs = browseSource.value === undefined ? [] : (listDefs.value.get(browseSource.value.script) ?? [])
     return {
       sourceId: browseSourceId.value ?? null,
       listId: browseListId.value ?? null,
-      lists: defs.map((def) => ({ id: def.id, title: def.title })),
+      lists: browseLists.value.map((def) => ({ id: def.id, title: def.title })),
+      filters: { ...browseListFilters.value },
+      listsLoaded: browseListsLoaded.value,
       comics: browseListComics.value.slice(0, 20).map((comic) => ({ id: comic.id, title: comic.title })),
       hasMore: browseListHasMore.value,
       page: browseListPage.value,
@@ -135,7 +134,6 @@ export const useSourceStore = defineStore('sourceStore', () => {
   }
 
   const enabledSources = computed(() => sources.value.filter((source) => source.enabled))
-  const currentSource = computed(() => enabledSources.value.find((source) => source.id === currentSourceId.value))
 
   /** 浏览分页当前选中的漫画源，`jm`代表内置JM */
   const browseSource = computed<Source | undefined>(() =>
@@ -154,13 +152,8 @@ export const useSourceStore = defineStore('sourceStore', () => {
     }
     // 内置漫画源始终存在(有覆盖文件时用覆盖文件的内容)，其余是自定义漫画源
     sources.value = mergeSources(result.data, builtinTemplates)
-    if (currentSource.value === undefined) {
-      // 默认用包子漫画(全年龄内容)，不存在或被停用时退回第一个启用的漫画源
-      currentSourceId.value =
-        enabledSources.value.find((source) => source.id === builtinId('baozimh'))?.id ?? enabledSources.value[0]?.id
-    }
     if (browseSourceId.value === undefined) {
-      // 浏览分页同样默认用包子漫画；没有启用的漫画源时退回内置JM
+      // 默认用包子漫画(全年龄内容)，不存在或被停用时退回第一个启用的漫画源，都没有就退回内置JM
       browseSourceId.value =
         enabledSources.value.find((source) => source.id === builtinId('baozimh'))?.id ??
         enabledSources.value[0]?.id ??
@@ -203,8 +196,18 @@ export const useSourceStore = defineStore('sourceStore', () => {
 
     const outcome = await extractorHost.describe(script)
     if (!outcome.ok) {
-      metaErrors.value.set(script, outcome.error)
       console.error(`获取extractor元信息失败: ${outcome.error}`)
+      // worker重启/超时这类一时性故障不缓存: 缓存了的话这个漫画源在下次重新加载源列表前
+      // 一直拿不到设置项的默认值(请求会打到错误的域名)，而且以后每次调用都直接放弃
+      if (!/重启|超时|终止/.test(outcome.error)) {
+        if (metaErrors.value.size >= 100) {
+          const oldestKey = metaErrors.value.keys().next().value
+          if (oldestKey !== undefined) {
+            metaErrors.value.delete(oldestKey)
+          }
+        }
+        metaErrors.value.set(script, outcome.error)
+      }
       return undefined
     }
     metaErrors.value.delete(script)
@@ -325,73 +328,6 @@ export const useSourceStore = defineStore('sourceStore', () => {
     }
   }
 
-  async function search(keyword: string, page: number): Promise<InvokeOutcome<SourceSearchResult>> {
-    const source = currentSource.value
-    if (source === undefined) {
-      return failure(new Error(t('sourceStore.pickSource')))
-    }
-
-    // 换源/换关键词后旧请求的结果作废，只有最新一次的写入生效(latest-wins)
-    const seq = ++searchSeq
-    beginLoad(searching, searchInFlight)
-    try {
-      const outcome = await run(source, (input) => extractorHost.search(input, keyword, page))
-      if (outcome.ok && seq === searchSeq) {
-        applySearchResult(outcome.data, page)
-        logSource(source.id, 'info', t('sourceStore.searchSuccess', { count: outcome.data.comics.length, ms: outcome.elapsedMs }))
-      }
-      return outcome
-    } finally {
-      endLoad(searching, searchInFlight)
-    }
-  }
-
-  /** 在当前漫画源里按作者搜索(漫画源分页的搜索用) */
-  async function searchAuthor(keyword: string, page: number): Promise<InvokeOutcome<SourceSearchResult>> {
-    const source = currentSource.value
-    if (source === undefined) {
-      return failure(new Error(t('sourceStore.pickSource')))
-    }
-
-    const seq = ++searchSeq
-    beginLoad(searching, searchInFlight)
-    try {
-      const outcome = await run(source, (input) => extractorHost.searchAuthor(input, keyword, page))
-      if (outcome.ok && seq === searchSeq) {
-        applySearchResult(outcome.data, page)
-        logSource(source.id, 'info', t('sourceStore.authorSearchSuccess', { count: outcome.data.comics.length, ms: outcome.elapsedMs }))
-      }
-      return outcome
-    } finally {
-      endLoad(searching, searchInFlight)
-    }
-  }
-
-  async function latest(page: number): Promise<InvokeOutcome<SourceSearchResult>> {
-    const source = currentSource.value
-    if (source === undefined) {
-      return failure(new Error(t('sourceStore.pickSource')))
-    }
-
-    const seq = ++searchSeq
-    beginLoad(searching, searchInFlight)
-    try {
-      const outcome = await run(source, (input) => extractorHost.latest(input, page))
-      if (outcome.ok && seq === searchSeq) {
-        applySearchResult(outcome.data, page)
-      }
-      return outcome
-    } finally {
-      endLoad(searching, searchInFlight)
-    }
-  }
-
-  function applySearchResult(result: SourceSearchResult, page: number) {
-    comics.value = result.comics
-    hasMore.value = result.hasMore
-    searchPage.value = page
-  }
-
   // region 浏览分页(搜索/每周必看/收藏夹)用的搜索、清单与收藏
   function applyBrowseResult(result: SourceSearchResult, page: number) {
     browseComics.value = result.comics
@@ -432,6 +368,21 @@ export const useSourceStore = defineStore('sourceStore', () => {
       if (outcome.ok && seq === browseSearchSeq) {
         applyBrowseResult(outcome.data, page)
         logSource(source.id, 'info', t('sourceStore.authorSearchSuccess', { count: outcome.data.comics.length, ms: outcome.elapsedMs }))
+      }
+      return outcome
+    } finally {
+      endLoad(browseSearching, browseInFlight)
+    }
+  }
+
+  /** 取指定漫画源的最新更新(实现了`latest`的漫画源才有)，结果与搜索结果共用一份列表 */
+  async function latestOn(source: Source, page: number): Promise<InvokeOutcome<SourceSearchResult>> {
+    const seq = ++browseSearchSeq
+    beginLoad(browseSearching, browseInFlight)
+    try {
+      const outcome = await run(source, (input) => extractorHost.latest(input, page))
+      if (outcome.ok && seq === browseSearchSeq) {
+        applyBrowseResult(outcome.data, page)
       }
       return outcome
     } finally {
@@ -490,6 +441,87 @@ export const useSourceStore = defineStore('sourceStore', () => {
     browseListHasMore.value = false
     browseListPage.value = 1
   }
+
+  // region 每周必看分页的清单(界面与本机API共用同一份状态，自动化切换清单时界面才会跟着变)
+  /** 载入当前浏览漫画源的清单，并显示第一个清单。换源后调用 */
+  async function loadBrowseLists(): Promise<void> {
+    const source = browseSource.value
+    if (source === undefined) {
+      // 漫画源还没加载完(没有选中ID)时保持加载状态，等`loadSources`选好默认漫画源
+      if (browseSourceId.value === undefined) {
+        return
+      }
+      browseLists.value = []
+      browseListsLoaded.value = true
+      browseListId.value = undefined
+      browseListComics.value = []
+      return
+    }
+
+    browseListsLoaded.value = false
+    // 换漫画源时先清掉上一个来源的清单，否则会短暂显示旧清单和`没有内容`
+    browseLists.value = []
+    browseListId.value = undefined
+    browseListComics.value = []
+    applyFilterDefaults(undefined)
+    const lists = await loadListDefs(source)
+    // 拿定义期间用户已切到别的漫画源时，旧源的后到结果作废——
+    // 否则它会覆盖新源选中的清单标签和内容，面板卡在两个漫画源的混合状态上
+    if (browseSourceId.value !== source.id) {
+      return
+    }
+    browseLists.value = lists
+    browseListsLoaded.value = true
+    await selectBrowseList(lists[0]?.id)
+  }
+
+  /** 换清单或换漫画源后，筛选项回到默认值 */
+  function applyFilterDefaults(list: SourceListDef | undefined) {
+    const values: Record<string, string> = {}
+    for (const filter of list?.filters ?? []) {
+      values[filter.key] = filter.default ?? filter.options[0]?.value ?? ''
+    }
+    browseListFilters.value = values
+  }
+
+  /** 当前显示的清单定义 */
+  const browseList = computed<SourceListDef | undefined>(() =>
+    browseLists.value.find((list) => list.id === browseListId.value),
+  )
+
+  /** 切换清单: 筛选项回到默认值并载入指定的页(默认第一页) */
+  async function selectBrowseList(
+    listId: string | undefined,
+    page = 1,
+  ): Promise<InvokeOutcome<SourceSearchResult> | undefined> {
+    if (listId === browseListId.value) {
+      return undefined
+    }
+    browseListId.value = listId
+    applyFilterDefaults(browseList.value)
+    browseListComics.value = []
+    return fetchBrowseListPage(page)
+  }
+
+  /** 改一个筛选项并从第一页重新载入 */
+  async function setBrowseListFilter(key: string, value: string): Promise<InvokeOutcome<SourceSearchResult> | undefined> {
+    if (browseListFilters.value[key] === value) {
+      return undefined
+    }
+    browseListFilters.value = { ...browseListFilters.value, [key]: value }
+    return fetchBrowseListPage(1)
+  }
+
+  /** 载入当前清单的某一页 */
+  function fetchBrowseListPage(page: number): Promise<InvokeOutcome<SourceSearchResult> | undefined> {
+    const source = browseSource.value
+    const listId = browseListId.value
+    if (source === undefined || listId === undefined || listId === '') {
+      return Promise.resolve(undefined)
+    }
+    return fetchList(source, listId, page, { ...browseListFilters.value })
+  }
+  // endregion
 
   function isFavorite(sourceId: string, comicId: string): boolean {
     return favorites.value.some((favorite) => favorite.sourceId === sourceId && favorite.comicId === comicId)
@@ -556,8 +588,12 @@ export const useSourceStore = defineStore('sourceStore', () => {
     return result.data
   }
 
+  /** 打开漫画的请求序号: 连点两张卡片时先点的那张晚到，不能盖掉后点的 */
+  let pickSeq = 0
+
   /** 获取漫画详情，然后在`章节详情`分页中打开 */
   async function pickComic(source: Source, summary: SourceComicSummary): Promise<InvokeOutcome<Comic>> {
+    const seq = ++pickSeq
     const outcome = await loadComic(source, summary.id)
     if (!outcome.ok) {
       return outcome
@@ -565,9 +601,12 @@ export const useSourceStore = defineStore('sourceStore', () => {
 
     try {
       const comic = await syncComic(source, outcome.data)
+      // 用户已经点了别的漫画: 这次打开作废，别把后点的那张盖掉
+      if (seq !== pickSeq) {
+        return { ...outcome, data: comic }
+      }
       pickedDetail.value = outcome.data
-      store.pickedComic = comic
-      store.currentTabName = 'chapter'
+      store.openChapterDetail(comic)
       logSource(source.id, 'info', `打开漫画《${outcome.data.title}》成功(共${outcome.data.chapters.length}话)`)
       return { ...outcome, data: comic }
     } catch (error) {
@@ -655,12 +694,16 @@ export const useSourceStore = defineStore('sourceStore', () => {
   }
 
   /** 下载勾选的章节: 先用extractor解析出每章的图片链接，再交给后端创建下载任务 */
-  async function downloadChapters(comic: Comic, chapterIds: number[], report: (message: string) => void) {
+  async function downloadChapters(
+    comic: Comic,
+    chapterIds: number[],
+    report: (message: string) => void,
+  ): Promise<ResolveQueueResult> {
     const origin = originOf(comic)
     if (origin === undefined) {
       report(t('sourceStore.sourceMissing'))
       logSource('', 'error', `下载《${comic.name}》失败: 所属漫画源不存在或已停用`)
-      return
+      return { succeeded: 0, failed: chapterIds.length, stoppedEarly: true }
     }
     // 失败信息同时写进app日志，界面上弹一次就行
     const fail = (text: string) => {
@@ -671,17 +714,12 @@ export const useSourceStore = defineStore('sourceStore', () => {
     const queue = comic.chapterInfos.filter((chapter) => chapterIds.includes(chapter.chapterId))
     // 解析请求也要守同源并发上限，避免站点把我们当机器人；连续失败就停(站点可能故障或被限流)
     const concurrency = Math.max(1, store.config?.sourceChapterConcurrency ?? 1)
-    let chapterFailed = false
-    await runResolveQueue(
+    // 每章的成功与否由`downloadChapter`自己返回: 以前共用一个标志，并发大于1时
+    // 一章失败会把同时完成的另一章也算成失败，连续误计三次就提前停掉整批解析
+    return runResolveQueue(
       queue,
       concurrency,
-      async (chapter) => {
-        chapterFailed = false
-        await downloadChapter(comic, origin, chapter, () => {
-          chapterFailed = true
-        })
-        return !chapterFailed
-      },
+      (chapter) => downloadChapter(comic, origin, chapter, fail),
       () => {
         fail(t('sourceStore.resolveStoppedEarly'))
       },
@@ -753,22 +791,23 @@ export const useSourceStore = defineStore('sourceStore', () => {
     }
   }
 
+  /** 解析一个章节的图片链接并创建下载任务，返回任务是否创建成功 */
   async function downloadChapter(
     comic: Comic,
     origin: ComicOrigin,
     chapter: ChapterInfo,
     report: (message: string) => void,
-  ) {
+  ): Promise<boolean> {
     const sourceChapterId = chapter.sourceChapterId
     if (sourceChapterId === undefined || sourceChapterId === null) {
       report(t('sourceStore.missingSourceChapterId', { name: comic.name, chapter: chapter.chapterTitle }))
-      return
+      return false
     }
 
     const outcome = await run(origin.source, (input) => extractorHost.pages(input, origin.comicId, sourceChapterId))
     if (!outcome.ok) {
       report(t('sourceStore.pagesFailed', { name: comic.name, chapter: chapter.chapterTitle, reason: outcome.error }))
-      return
+      return false
     }
     logSource(
       origin.source.id,
@@ -786,9 +825,10 @@ export const useSourceStore = defineStore('sourceStore', () => {
     )
     if (result.status === 'error') {
       report(t('sourceStore.taskFailed', { name: comic.name, chapter: chapter.chapterTitle, reason: result.error.message }))
-    } else {
-      logSource(origin.source.id, 'info', `已创建《${comic.name}》 ${chapter.chapterTitle} 的下载任务`)
+      return false
     }
+    logSource(origin.source.id, 'info', `已创建《${comic.name}》 ${chapter.chapterTitle} 的下载任务`)
+    return true
   }
 
   /** 漫画所属的、处于启用状态的漫画源，以及这本漫画在来源站点上的ID */
@@ -812,27 +852,37 @@ export const useSourceStore = defineStore('sourceStore', () => {
       return cached
     }
 
-    const promise = commands.sourceCoverDataUrl(source.id, cover).then((result) => {
-      if (result.status === 'error') {
-        console.error(result.error)
+    const promise = commands
+      .sourceCoverDataUrl(source.id, cover)
+      .then((result) => {
+        if (result.status === 'error' || result.data === null || result.data === undefined) {
+          // 失败不缓存: 下次渲染这张封面时还能重试(以前失败结果也被缓存，封面坏了就一直坏着)
+          coverCache.delete(key)
+          return undefined
+        }
+        return result.data
+      })
+      .catch((error) => {
+        coverCache.delete(key)
+        console.error(error)
         return undefined
-      }
-      return result.data ?? undefined
-    })
+      })
     coverCache.set(key, promise)
+    // 封面是data url，一张几十KB到几百KB；按放入顺序淘汰最旧的，长时间开着app也不会无限涨
+    while (coverCache.size > COVER_CACHE_MAX) {
+      const oldestKey = coverCache.keys().next().value
+      if (oldestKey === undefined) {
+        break
+      }
+      coverCache.delete(oldestKey)
+    }
 
     return promise
   }
 
   return {
     sources,
-    currentSourceId,
     enabledSources,
-    currentSource,
-    comics,
-    hasMore,
-    searchPage,
-    searching,
     pickedDetail,
     browseSourceId,
     browseSource,
@@ -845,6 +895,14 @@ export const useSourceStore = defineStore('sourceStore', () => {
     browseListHasMore,
     browseListPage,
     browseListId,
+    browseLists,
+    browseListsLoaded,
+    browseListFilters,
+    browseList,
+    loadBrowseLists,
+    selectBrowseList,
+    setBrowseListFilter,
+    fetchBrowseListPage,
     browseSnapshot,
     favorites,
     loadSources,
@@ -852,11 +910,9 @@ export const useSourceStore = defineStore('sourceStore', () => {
     getMeta,
     getMetaError,
     findSource,
-    search,
-    searchAuthor,
-    latest,
     searchOn,
     searchAuthorOn,
+    latestOn,
     loadListDefs,
     fetchList,
     clearBrowseResults,

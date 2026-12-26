@@ -323,8 +323,13 @@ export function validatePages(value: unknown): SourcePagesResult {
       throw new ExtractorOutputError(`${where}缺少\`url\``)
     }
     const blockNum = pageObject.blockNum
-    if (blockNum !== undefined && (typeof blockNum !== 'number' || blockNum < 0)) {
-      throw new ExtractorOutputError(`${where}的\`blockNum\`应该是非负数字`)
+    // NaN/Infinity/负数/超出u32范围在这里拦下并说清楚(小数照旧取整):
+    // 以前NaN与Infinity能通过校验，要到后端反序列化时才以一句"创建下载任务失败"报出来
+    if (
+      blockNum !== undefined &&
+      (typeof blockNum !== 'number' || !Number.isFinite(blockNum) || blockNum < 0 || blockNum > 0xffffffff)
+    ) {
+      throw new ExtractorOutputError(`${where}的\`blockNum\`应该是非负数字(0~4294967295)`)
     }
 
     return {

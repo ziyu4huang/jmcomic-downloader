@@ -213,7 +213,8 @@ pub async fn fetch_img_data_url(
     };
 
     let client = app.state::<SourceHttp>().get_client(app, source_id);
-    let mut request = client.get(&image.url);
+    // 封面必须带超时: 卡住的连接会让这次调用(以及界面上这张封面)永远等不到结果
+    let mut request = client.get(&image.url).timeout(Duration::from_secs(30));
     for (key, value) in merge_headers(&HashMap::new(), &image.headers) {
         request = request.header(key, value);
     }
@@ -246,7 +247,8 @@ pub async fn fetch_img_data_url(
         return None;
     }
 
-    let img_data = match http_resp.bytes().await {
+    let mut http_resp = http_resp;
+    let img_data = match crate::image_fetch::read_body_capped(&mut http_resp).await {
         Ok(img_data) => img_data,
         Err(err) => {
             request_token.fail(&crate::guard::classify::SiteError::network(format!(

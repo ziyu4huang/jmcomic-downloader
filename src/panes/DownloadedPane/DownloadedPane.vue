@@ -1,32 +1,18 @@
-<script setup lang="tsx">
+<script setup lang="ts">
+/**
+ * 本地库存分页: 搜索/排序/更新库存在第一行，勾选用卡片左侧的勾选框(只有这一种选法)，
+ * 底部的导出按钮作用于勾选的漫画
+ */
 import { Comic, commands } from '../../bindings.ts'
-import { computed, nextTick, ref, watch, watchEffect, useTemplateRef } from 'vue'
+import { computed, ref, watch, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { hintKey, isCoarsePointer } from '../../pointer.ts'
 import DownloadedComicCard from './components/DownloadedComicCard.vue'
-import { open } from '@tauri-apps/plugin-dialog'
-import { PhFolderOpen } from '@phosphor-icons/vue'
-import { useStore } from '../../store.ts'
-import {
-  DropdownOption,
-  NButton,
-  NDropdown,
-  NIcon,
-  NInput,
-  NInputGroup,
-  NInputGroupLabel,
-  NPagination,
-  NSelect,
-} from 'naive-ui'
-import type { SelectMixedOption } from 'naive-ui/es/select/src/interface'
-import { PartialSelectionOptions, SelectionArea, SelectionEvent } from '@viselect/vue'
-import { PhChecks, PhCheck, PhX } from '@phosphor-icons/vue'
+import { NButton, NEmpty, NIcon, NInput, NPagination, NSelect } from 'naive-ui'
+import { PhChecks, PhFilePdf, PhFileZip, PhX } from '@phosphor-icons/vue'
 import UpdateDownloadedComicsButton from './components/UpdateDownloadedComicsButton.vue'
-import {
-  downloadedOrderingState,
-  visibleDownloadedComics,
-  DOWNLOADED_SORT_MODES,
-} from './downloadedOrdering.ts'
+import { downloadedOrderingState, visibleDownloadedComics, DOWNLOADED_SORT_MODES } from './downloadedOrdering.ts'
+import type { SelectMixedOption } from 'naive-ui/es/select/src/interface'
+import { useStore } from '../../store.ts'
 
 const { t } = useI18n()
 
@@ -43,15 +29,8 @@ const visibleComics = computed<Comic[]>(() =>
   visibleDownloadedComics(store.downloadedComics, searchKeyword.value, sortMode.value),
 )
 
-const selectionOptions: PartialSelectionOptions = {
-  selectables: '.selectable',
-  features: { deselectOnBlur: true },
-  boundaries: '.downloaded-pane-selection-container',
-}
-const selectedIds = ref<Set<number>>(new Set())
+/** 勾选的漫画ID(导出按钮作用于它们) */
 const checkedIds = ref<Set<number>>(new Set())
-const { dropdownX, dropdownY, dropdownShowing, dropdownOptions, showDropdown } = useDropdown()
-const selectionAreaRef = useTemplateRef('selectionAreaRef')
 
 const PAGE_SIZE = 20
 // 当前页码
@@ -66,8 +45,7 @@ const pageCount = computed<number>(() => {
 // 当前页的漫画
 const currentPageComics = computed<Comic[]>(() => {
   const start = (currentPage.value - 1) * PAGE_SIZE
-  const end = start + PAGE_SIZE
-  return visibleComics.value.slice(start, end)
+  return visibleComics.value.slice(start, start + PAGE_SIZE)
 })
 // 确保当前页码不超过总页数
 watchEffect(() => {
@@ -91,11 +69,21 @@ const downloadedChapterCount = computed<number>(() =>
   ),
 )
 
+// 换页/换搜索词后勾选不跨页保留(勾选的是"这一页里的哪几本")
 watch(currentPage, () => {
-  selectedIds.value.clear()
   checkedIds.value.clear()
-  selectionAreaRef.value?.selection?.clearSelection()
-  selectionAreaRef.value?.$el.scrollTo({ top: 0, behavior: 'instant' })
+})
+watch([searchKeyword, sortMode], () => {
+  checkedIds.value.clear()
+})
+// 被删掉的漫画不再占着勾选
+watchEffect(() => {
+  const ids = new Set(store.downloadedComics.map((comic) => comic.id))
+  for (const id of [...checkedIds.value]) {
+    if (!ids.has(id)) {
+      checkedIds.value.delete(id)
+    }
+  }
 })
 
 // 监听标签页变化，更新下载的漫画列表
@@ -111,57 +99,11 @@ watch(
   { immediate: true },
 )
 
-async function selectExportDir() {
-  if (store.config === undefined) {
-    return
-  }
-
-  const selectedDirPath = await open({ directory: true })
-  if (selectedDirPath === null) {
-    return
-  }
-
-  store.config.exportDir = selectedDirPath
-}
-
-async function showExportDirInFileManager() {
-  if (store.config === undefined) {
-    return
-  }
-  const result = await commands.showPathInFileManager(store.config.exportDir)
-  if (result.status === 'error') {
-    console.error(result.error)
-  }
-}
-
-function extractIds(elements: Element[]): number[] {
-  return elements
-    .map((element) => element.getAttribute('data-key'))
-    .filter(Boolean)
-    .map(Number)
-}
-
-function updateSelectedIds({
-  store: {
-    changed: { added, removed },
-  },
-}: SelectionEvent) {
-  extractIds(added).forEach((id) => selectedIds.value.add(id))
-  extractIds(removed).forEach((id) => selectedIds.value.delete(id))
-}
-
-function unselectAll({ event, selection }: SelectionEvent) {
-  if (!event?.ctrlKey && !event?.metaKey) {
-    selection.clearSelection()
-    selectedIds.value.clear()
-  }
-}
-
-function checkboxChecked(comic: Comic): boolean {
+function isChecked(comic: Comic): boolean {
   return checkedIds.value.has(comic.id)
 }
 
-function handleCheckboxClick(comic: Comic) {
+function toggleChecked(comic: Comic) {
   if (checkedIds.value.has(comic.id)) {
     checkedIds.value.delete(comic.id)
   } else {
@@ -169,23 +111,26 @@ function handleCheckboxClick(comic: Comic) {
   }
 }
 
-function handleContextMenu(comic: Comic) {
-  if (selectedIds.value.has(comic.id)) {
-    return
-  }
-
-  selectedIds.value.clear()
-  selectedIds.value.add(comic.id)
+function checkPage() {
+  currentPageComics.value.forEach((comic) => checkedIds.value.add(comic.id))
 }
 
-async function exportCbz() {
-  if (checkedIds.value.size === 0) {
-    return
+function invertPage() {
+  for (const comic of currentPageComics.value) {
+    if (checkedIds.value.has(comic.id)) {
+      checkedIds.value.delete(comic.id)
+    } else {
+      checkedIds.value.add(comic.id)
+    }
   }
+}
 
+/** 勾选的漫画(按当前页的显示顺序) */
+const checkedComics = computed<Comic[]>(() => currentPageComics.value.filter((comic) => checkedIds.value.has(comic.id)))
+
+async function exportCbz() {
   store.progressesPaneTabName = 'export'
-  const comics = currentPageComics.value.filter((comic) => checkedIds.value.has(comic.id))
-  for (const comic of comics) {
+  for (const comic of checkedComics.value) {
     const result = await commands.exportCbz(comic)
     if (result.status === 'error') {
       console.error(result.error)
@@ -195,13 +140,8 @@ async function exportCbz() {
 }
 
 async function exportPdf() {
-  if (checkedIds.value.size === 0) {
-    return
-  }
-
   store.progressesPaneTabName = 'export'
-  const comics = currentPageComics.value.filter((comic) => checkedIds.value.has(comic.id))
-  for (const comic of comics) {
+  for (const comic of checkedComics.value) {
     const result = await commands.exportPdf(comic)
     if (result.status === 'error') {
       console.error(result.error)
@@ -209,161 +149,98 @@ async function exportPdf() {
     }
   }
 }
-
-function useDropdown() {
-  const dropdownX = ref<number>(0)
-  const dropdownY = ref<number>(0)
-  const dropdownShowing = ref<boolean>(false)
-  const dropdownOptions = computed<DropdownOption[]>(() => [
-    {
-      label: t('checkboxMenu.check'),
-      key: 'check',
-      icon: () => (
-        <NIcon size="20">
-          <PhCheck />
-        </NIcon>
-      ),
-      props: {
-        onClick: () => {
-          selectedIds.value.forEach((id) => checkedIds.value.add(id))
-          dropdownShowing.value = false
-        },
-      },
-    },
-    {
-      label: t('checkboxMenu.uncheck'),
-      key: 'uncheck',
-      icon: () => (
-        <NIcon size="20">
-          <PhX />
-        </NIcon>
-      ),
-      props: {
-        onClick: () => {
-          selectedIds.value.forEach((id) => checkedIds.value.delete(id))
-          dropdownShowing.value = false
-        },
-      },
-    },
-    {
-      label: t('checkboxMenu.selectAll'),
-      key: 'select-all',
-      icon: () => (
-        <NIcon size="20">
-          <PhChecks />
-        </NIcon>
-      ),
-      props: {
-        onClick: () => {
-          currentPageComics.value.forEach((comic) => selectedIds.value.add(comic.id))
-          dropdownShowing.value = false
-        },
-      },
-    },
-  ])
-
-  async function showDropdown(e: MouseEvent) {
-    dropdownShowing.value = false
-    await nextTick()
-    dropdownShowing.value = true
-    dropdownX.value = e.clientX
-    dropdownY.value = e.clientY
-  }
-
-  return {
-    dropdownX,
-    dropdownY,
-    dropdownShowing,
-    dropdownOptions,
-    showDropdown,
-  }
-}
 </script>
 
 <template>
-  <div v-if="store.config !== undefined" class="h-full flex flex-col">
-    <div class="flex gap-1 box-border px-2 pt-2">
-      <n-input-group>
-        <n-input-group-label size="small">{{ t('downloaded.exportDir') }}</n-input-group-label>
-        <n-input v-model:value="store.config.exportDir" size="small" readonly @click="selectExportDir" />
-        <n-button class="w-10" size="small" @click="showExportDirInFileManager">
-          <template #icon>
-            <n-icon size="20">
-              <PhFolderOpen />
-            </n-icon>
-          </template>
-        </n-button>
-      </n-input-group>
-      <update-downloaded-comics-button />
-    </div>
-    <div class="flex flex-wrap gap-2 gap-y-1 items-center px-2 select-none">
+  <div v-if="store.config !== undefined" class="h-full flex flex-col gap-2">
+    <!-- 第一行: 搜索 / 排序 / 更新库存 -->
+    <div class="pane-toolbar">
       <n-input
         v-model:value="searchKeyword"
         size="small"
         clearable
         :placeholder="t('downloaded.searchPlaceholder')"
-        class="w-44" />
+        class="flex-1 min-w-0" />
       <n-select
         v-model:value="sortMode"
         size="small"
         :options="sortOptions"
         :aria-label="t('downloaded.sortMode.aria')"
-        class="w-32" />
+        class="w-32 flex-shrink-0" />
+      <update-downloaded-comics-button />
+    </div>
+
+    <!-- 第二行: 统计 + 勾选操作 -->
+    <div class="pane-toolbar pane-toolbar--tight">
       <i18n-t class="text-sm text-gray select-none min-w-0 truncate" keypath="downloaded.stats" tag="span" scope="global">
         <template #comics>{{ visibleComics.length }}</template>
         <template #progress>
-          <span :class="downloadedChapterCount < totalChapters ? 'text-red' : 'text-green'">
+          <span :class="downloadedChapterCount < totalChapters ? 'text-orange' : 'text-green'">
             {{ downloadedChapterCount }}/{{ totalChapters }}
           </span>
         </template>
       </i18n-t>
-      <n-button class="ml-auto flex-shrink-0" type="primary" size="small" @click="exportCbz">{{ t('downloaded.exportCbz') }}</n-button>
-      <n-button class="flex-shrink-0" type="primary" size="small" @click="exportPdf">{{ t('downloaded.exportPdf') }}</n-button>
-    </div>
-    <div class="flex gap-2 items-center px-2 select-none">
-      <div class="text-sm text-red flex flex-col" :class="{ 'animate-pulse': !isCoarsePointer() }">
-        <div>{{ t(hintKey('downloaded.hintDrag')) }}</div>
-        <div>{{ t('downloaded.hintButtons') }}</div>
+      <div class="ml-auto flex items-center gap-1">
+        <n-button size="tiny" secondary :disabled="currentPageComics.length === 0" @click="checkPage">
+          <template #icon>
+            <n-icon size="14">
+              <PhChecks />
+            </n-icon>
+          </template>
+          {{ t('downloaded.checkPage') }}
+        </n-button>
+        <n-button size="tiny" secondary :disabled="currentPageComics.length === 0" @click="invertPage">
+          {{ t('checkboxMenu.invert') }}
+        </n-button>
+        <n-button size="tiny" secondary :disabled="checkedIds.size === 0" @click="checkedIds.clear()">
+          <template #icon>
+            <n-icon size="14">
+              <PhX />
+            </n-icon>
+          </template>
+          {{ t('checkboxMenu.uncheckAll') }}
+        </n-button>
       </div>
     </div>
-    <SelectionArea ref="selectionAreaRef" :options="selectionOptions" @move="updateSelectedIds" @start="unselectAll" />
-    <div
-      class="flex flex-col overflow-auto box-border px-2 downloaded-pane-selection-container mb-2"
-      @contextmenu="showDropdown">
+
+    <div class="pane-content flex-1 min-h-0">
+      <n-empty v-if="currentPageComics.length === 0" class="mt-8" :description="t('downloaded.empty')" />
       <DownloadedComicCard
         v-for="comic in currentPageComics"
         :key="comic.id"
-        :data-key="comic.id"
-        :class="['selectable mb-2', selectedIds.has(comic.id) ? 'selected shadow-md' : 'hover:bg-gray-1']"
         :comic="comic"
-        :checkbox-checked="checkboxChecked"
-        :handle-checkbox-click="handleCheckboxClick"
-        :handle-context-menu="handleContextMenu" />
+        :checked="isChecked(comic)"
+        :toggle="toggleChecked" />
     </div>
 
     <n-pagination
-      class="box-border p-2 pt-0 mt-auto"
+      v-if="pageCount > 1"
+      class="box-border px-2 pb-2 mt-auto"
       :page-count="pageCount"
       :page="currentPage"
       @update:page="currentPage = $event" />
 
-    <n-dropdown
-      placement="bottom-start"
-      trigger="manual"
-      :x="dropdownX"
-      :y="dropdownY"
-      :options="dropdownOptions"
-      :show="dropdownShowing"
-      :on-clickoutside="() => (dropdownShowing = false)" />
+    <!-- 吸底导出栏: 作用于勾选的漫画，没勾选时不可点 -->
+    <div class="pane-actionbar">
+      <span class="text-sm whitespace-nowrap select-none" :class="checkedIds.size > 0 ? 'text-primary' : 'text-gray'">
+        {{ t('downloaded.checkedCount', { count: checkedIds.size }) }}
+      </span>
+      <n-button class="flex-1" type="primary" secondary :disabled="checkedIds.size === 0" @click="exportCbz">
+        <template #icon>
+          <n-icon size="18">
+            <PhFileZip />
+          </n-icon>
+        </template>
+        {{ t('downloaded.exportCbz') }}
+      </n-button>
+      <n-button class="flex-1" type="primary" secondary :disabled="checkedIds.size === 0" @click="exportPdf">
+        <template #icon>
+          <n-icon size="18">
+            <PhFilePdf />
+          </n-icon>
+        </template>
+        {{ t('downloaded.exportPdf') }}
+      </n-button>
+    </div>
   </div>
 </template>
-
-<style scoped>
-.downloaded-pane-selection-container {
-  @apply select-none overflow-auto;
-}
-
-.downloaded-pane-selection-container .selected {
-  @apply bg-[rgb(204,232,255)];
-}
-</style>

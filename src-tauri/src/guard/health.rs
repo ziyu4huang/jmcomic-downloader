@@ -118,22 +118,30 @@ impl SourceHealth {
         2f64.powi(i32::from(self.inner.lock().slow_level))
     }
 
+    #[cfg(test)]
     pub fn slow_level(&self) -> u8 {
         self.inner.lock().slow_level
     }
 
     /// 检查是否放行(Open过期时惰性转HalfOpen)。
     /// 半开放行时会占用探测名额——调用方必须真的发请求并用`succeed`/`fail`回报
+    #[cfg(test)]
     pub fn check_gate(&self, now: Instant) -> GateCheck {
+        self.check_gate_detailed(now).0
+    }
+
+    /// 同[`Self::check_gate`]，并返回这次放行是否占用了半开探测名额
+    /// (令牌拿着这个标记，没回报就被丢弃时才知道要不要归还名额)
+    pub fn check_gate_detailed(&self, now: Instant) -> (GateCheck, bool) {
         let mut inner = self.inner.lock();
         if inner.status == BreakerStatus::Open {
             let Some(until) = inner.cooldown_until else {
                 // 没有冷却时刻的Open是异常状态，直接关闭恢复
                 inner.status = BreakerStatus::Closed;
-                return GateCheck::Allowed;
+                return (GateCheck::Allowed, false);
             };
             if now < until {
-                return GateCheck::OpenUntil(until);
+                return (GateCheck::OpenUntil(until), false);
             }
             // 冷却到期，进入半开试水
             inner.status = BreakerStatus::HalfOpen;
@@ -142,11 +150,21 @@ impl SourceHealth {
         }
         if inner.status == BreakerStatus::HalfOpen {
             if inner.probe_in_flight {
-                return GateCheck::WaitProbe;
+                return (GateCheck::WaitProbe, false);
             }
             inner.probe_in_flight = true;
+            return (GateCheck::Allowed, true);
         }
-        GateCheck::Allowed
+        (GateCheck::Allowed, false)
+    }
+
+    /// 归还没出结果的探测名额(持有令牌的请求被取消或提前返回)。
+    /// 既不算成功也不算失败: 下一个请求会重新探测
+    pub fn abandon_probe(&self) {
+        let mut inner = self.inner.lock();
+        if inner.status == BreakerStatus::HalfOpen {
+            inner.probe_in_flight = false;
+        }
     }
 
     /// 只观察熔断是否打开、不占用半开探测名额。
@@ -275,9 +293,17 @@ impl SourceHealth {
         self.close_and_reset(&mut inner);
     }
 
+    /// 测试用: 把冷却截止时刻改到过去，模拟冷却到期
+    #[cfg(test)]
+    pub(crate) fn expire_cooldown_for_test(&self) {
+        self.inner.lock().cooldown_until = Some(Instant::now() - Duration::from_secs(1));
+    }
+
     fn close_and_reset(&self, inner: &mut Inner) {
         inner.status = BreakerStatus::Closed;
         inner.cooldown_until = None;
+        // 熔断已关闭，冷却的指数升级也随之清零(否则「立即恢复」后的下一次熔断直接跳到加长冷却)
+        inner.cooldown_level = 0;
         inner.open_streak = 0;
         inner.slow_level = 0;
         inner.slow_streak = 0;
@@ -318,14 +344,20 @@ fn cooldown_until(level: u32, now: Instant, retry_after: Option<Duration>) -> In
     computed
 }
 
+/// 把`Instant`换算成unix毫秒时间戳(过去与未来的时刻都要算对，
+/// `duration_since`对未来时刻会饱和成0，直接用会把冷却截止时刻报成「现在」)
 fn epoch_ms(instant: Instant) -> u64 {
     use std::time::{SystemTime, UNIX_EPOCH};
     let since_epoch = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default();
     let now_millis = since_epoch.as_millis() as u64;
-    let ago = Instant::now().duration_since(instant);
-    now_millis.saturating_sub(ago.as_millis() as u64)
+    let now = Instant::now();
+    if instant > now {
+        now_millis.saturating_add(instant.duration_since(now).as_millis() as u64)
+    } else {
+        now_millis.saturating_sub(now.duration_since(instant).as_millis() as u64)
+    }
 }
 
 /// 健康快照(本机API与界面的健康条都用它)
@@ -352,7 +384,6 @@ mod tests {
     fn site_error(kind: ErrorKind) -> SiteError {
         SiteError {
             kind,
-            status: Some(500),
             retry_after: None,
             message: "测试错误".to_string(),
             counts: true,
@@ -424,7 +455,7 @@ mod tests {
         let mut not_found = site_error(ErrorKind::NotFound);
         not_found.counts = false;
         h.failure(&not_found, now);
-        let mut unauthorized = SiteError::for_api(401, None, false, "");
+        let unauthorized = SiteError::for_api(401, None, false, "");
         assert!(!unauthorized.counts);
         h.failure(&unauthorized, now);
         h.failure(&unauthorized, now);
@@ -474,5 +505,55 @@ mod tests {
         assert!(matches!(h.check_gate(now), GateCheck::Allowed));
         let snapshot = h.snapshot(now);
         assert_eq!(snapshot.status, BreakerStatus::Closed);
+    }
+
+    #[test]
+    fn 手动恢复后冷却升级清零() {
+        let h = health();
+        let now = Instant::now();
+        // 两次熔断把冷却升到第2档(120秒)
+        h.failure(&site_error(ErrorKind::Challenge), now);
+        h.reset();
+        h.failure(&site_error(ErrorKind::Challenge), now);
+        match h.check_gate(now) {
+            GateCheck::OpenUntil(until) => {
+                // 没有reset时这里是第2档120秒；reset后应回到第1档60秒
+                assert_eq!(until.duration_since(now), Duration::from_secs(60));
+            }
+            _ => panic!("应该处于冷却状态"),
+        }
+    }
+
+    #[test]
+    fn 未出结果的探测名额可以归还() {
+        let h = health();
+        let now = Instant::now();
+        h.failure(&site_error(ErrorKind::Challenge), now);
+        let later = now + Duration::from_secs(61);
+        // 放行的这一笔占用了探测名额
+        assert_eq!(h.check_gate_detailed(later), (GateCheck::Allowed, true));
+        assert!(matches!(h.check_gate(later), GateCheck::WaitProbe));
+        // 持有者被取消: 归还名额后下一笔可以重新探测
+        h.abandon_probe();
+        assert_eq!(h.check_gate_detailed(later), (GateCheck::Allowed, true));
+        // 关闭状态下归还名额是空操作
+        h.reset();
+        h.abandon_probe();
+        assert_eq!(h.check_gate_detailed(later), (GateCheck::Allowed, false));
+    }
+
+    #[test]
+    fn 快照里的冷却截止时刻对未来时刻也正确() {
+        let h = health();
+        let now = Instant::now();
+        h.failure(&site_error(ErrorKind::Challenge), now);
+        let snapshot = h.snapshot(now);
+        let until = snapshot.cooldown_until_epoch_ms.expect("熔断中应有冷却截止时刻");
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as u64;
+        // 截止时刻在一分钟后: 必须晚于现在(以前对未来的时刻会算成「现在」)
+        assert!(until > now_ms + 55_000, "截止时刻{until}应晚于现在{now_ms}约60秒");
     }
 }

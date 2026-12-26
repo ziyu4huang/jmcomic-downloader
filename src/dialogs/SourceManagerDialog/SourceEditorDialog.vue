@@ -181,8 +181,12 @@ async function save() {
       return
     }
 
-    sourceStore.currentSourceId = result.data.id
     await sourceStore.loadSources()
+    // 保存后直接切到这个漫画源(启用状态下)，回到搜索分页就能用它
+    if (sourceStore.enabledSources.some((source) => source.id === result.data.id)) {
+      sourceStore.browseSourceId = result.data.id
+      sourceStore.clearBrowseResults()
+    }
     message.success(t('sourcePane.editor.saved'))
     showing.value = false
   } finally {

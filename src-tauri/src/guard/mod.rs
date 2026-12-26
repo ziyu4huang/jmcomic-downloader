@@ -1,8 +1,8 @@
 //! 下载保护机制(避免被站点当机器人拦截):
-//! - [`classify`]: 把HTTP响应/网络异常统一分类
-//! - [`health`]: 每来源的健康状态机(连续错误→自动降速→熔断冷却→半开探测→恢复)
-//! - [`pacer`]: 每来源每类请求的节拍器(最小间隔+随机抖动)，把请求节奏摊开
-//! - [`SourceGuard`]: 把三者串起来，所有对站点的请求发出前都先过它
+//! - `classify`: 把HTTP响应/网络异常统一分类
+//! - `health`: 每来源的健康状态机(连续错误→自动降速→熔断冷却→半开探测→恢复)
+//! - `pacer`: 每来源每类请求的节拍器(最小间隔+随机抖动)，把请求节奏摊开
+//! - `SourceGuard`: 把三者串起来，所有对站点的请求发出前都先过它
 //!
 //! guard本身不持有`AppHandle`，配置由调用方用`refresh_config`喂进来，时间在health里注入，方便单元测试
 
@@ -65,11 +65,16 @@ impl GateError {
     }
 }
 
-/// 通过guard放行的请求结束时必须回报结果；忘了回报就不计入统计(比如任务被取消)
+/// 通过guard放行的请求结束时必须回报结果；忘了回报就不计入统计(比如任务被取消)。
+/// 半开探测的名额跟着令牌走: 令牌没回报就被丢弃(任务取消、提前return)时自动归还探测名额，
+/// 否则名额被永久占住，该来源之后每个请求都在`WaitProbe`里空转到重启
 pub struct RequestToken {
     key: String,
     guard: Arc<SourceGuard>,
+    health: Arc<SourceHealth>,
     reported: bool,
+    /// 这笔请求是否占用了半开探测名额
+    is_probe: bool,
 }
 
 impl RequestToken {
@@ -81,6 +86,17 @@ impl RequestToken {
     pub fn fail(mut self, error: &SiteError) {
         self.reported = true;
         self.guard.report_failure(&self.key, error);
+    }
+}
+
+impl Drop for RequestToken {
+    fn drop(&mut self) {
+        if self.reported || !self.is_probe {
+            return;
+        }
+        // 没发出去或没等到结果的探测: 只归还名额，不算成功也不算失败
+        self.health.abandon_probe();
+        self.guard.notify();
     }
 }
 
@@ -152,18 +168,21 @@ impl SourceGuard {
     /// 请求放行: 检查熔断→排节拍→再查一次熔断(排节拍期间可能刚打开)→返回令牌
     /// 被熔断挡住时立即返回`CoolingDown`，不等待；保护总开关关闭时全部跳过
     pub async fn acquire(self: Arc<Self>, key: &str, lane: Lane) -> Result<RequestToken, GateError> {
+        let health = self.get_health(key);
         if !self.enabled.load(Ordering::Relaxed) {
             return Ok(RequestToken {
                 key: key.to_string(),
                 guard: self.clone(),
+                health,
                 reported: false,
+                is_probe: false,
             });
         }
         let mut receiver = self.generation_tx.subscribe();
         loop {
             let health = self.get_health(key);
-            match health.check_gate(std::time::Instant::now()) {
-                GateCheck::Allowed => {
+            match health.check_gate_detailed(std::time::Instant::now()) {
+                (GateCheck::Allowed, is_probe) => {
                     self.get_pacer(key, lane)
                         .reserve(health.slow_multiplier())
                         .await;
@@ -173,6 +192,11 @@ impl SourceGuard {
                     match health.peek_gate(now2) {
                         GateCheck::Allowed => {}
                         GateCheck::OpenUntil(until) => {
+                            // 排节拍期间被别的请求熔断: 自己占的探测名额先还回去
+                            if is_probe {
+                                health.abandon_probe();
+                                self.notify();
+                            }
                             return Err(GateError::CoolingDown { retry_at: until });
                         }
                         GateCheck::WaitProbe => {
@@ -183,11 +207,13 @@ impl SourceGuard {
                     return Ok(RequestToken {
                         key: key.to_string(),
                         guard: self.clone(),
+                        health,
                         reported: false,
+                        is_probe,
                     });
                 }
-                GateCheck::OpenUntil(until) => return Err(GateError::CoolingDown { retry_at: until }),
-                GateCheck::WaitProbe => {
+                (GateCheck::OpenUntil(until), _) => return Err(GateError::CoolingDown { retry_at: until }),
+                (GateCheck::WaitProbe, _) => {
                     // 半开且探测名额被占用: 等探测完成(状态变化)或短暂超时后重查
                     self.wait_generation(&mut receiver).await;
                 }
@@ -228,7 +254,8 @@ impl SourceGuard {
                 }
             }
             if tokio::time::Instant::now() >= deadline {
-                return self.get_health(key).check_gate(std::time::Instant::now()) == GateCheck::Allowed;
+                // 只观察不占探测名额: 这里占了名额却没人回报，半开期会被卡死到重启
+                return self.get_health(key).peek_gate(std::time::Instant::now()) == GateCheck::Allowed;
             }
         }
     }
@@ -325,7 +352,9 @@ pub fn source_key(comic: &crate::types::Comic) -> String {
         .map_or_else(|| JM_SOURCE_KEY.to_string(), |source| source.source_id.clone())
 }
 
+// 测试里先Default再逐个字段赋值比超长的结构体字面量好读
 #[cfg(test)]
+#[allow(clippy::field_reassign_with_default)]
 mod tests {
     use super::*;
 
@@ -374,5 +403,29 @@ mod tests {
         health.failure(&error, std::time::Instant::now());
         // 保护关闭时虽然health里记了失败，但acquire不受熔断影响
         assert!(guard.clone().acquire("mock", Lane::Page).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn 半开探测令牌没回报就被丢弃时归还名额() {
+        let guard = Arc::new(SourceGuard::new());
+        guard.page_interval_ms.store(0, Ordering::Relaxed);
+        let health = guard.get_health("mock");
+        health.failure(&classify::SiteError::for_api(403, None, true, "cf"), std::time::Instant::now());
+        health.expire_cooldown_for_test();
+        // 冷却到期: 第一笔请求拿到探测名额
+        let token = guard.clone().acquire("mock", Lane::Page).await.unwrap();
+        // 名额被占着，第二笔只能等
+        assert!(
+            tokio::time::timeout(Duration::from_millis(300), guard.clone().acquire("mock", Lane::Page))
+                .await
+                .is_err(),
+            "探测进行中不应放行第二笔"
+        );
+        // 持有者没回报就被丢弃(任务被取消): 名额归还，下一笔不必等到重启
+        drop(token);
+        let _next = tokio::time::timeout(Duration::from_secs(3), guard.clone().acquire("mock", Lane::Page))
+            .await
+            .expect("探测名额应已归还")
+            .unwrap();
     }
 }

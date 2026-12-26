@@ -63,20 +63,34 @@ export function createWorkerRuntime(send: (message: WorkerToHostMessage) => void
       },
     })
 
+    // 任何一步出问题都要给宿主一个回应: 没回应的话宿主只能等到60秒超时，
+    // 还会连累所有漫画源重启worker
     const respond = (body: { ok: true; result: JsonValue } | { ok: false; error: string }) => {
-      const safeState = serializeState(state, new Set()) as Record<string, JsonValue>
+      let safeState: Record<string, JsonValue> = {}
+      try {
+        safeState = (serializeState(state, new Set()) as Record<string, JsonValue> | undefined) ?? {}
+      } catch (error) {
+        body = {
+          ok: false,
+          error: `extractor的\`ctx.state\`无法保存(请只放普通的数据对象): ${errorMessage(error)}`,
+        }
+      }
       try {
         send({ type: 'invoke-response', token, id: message.id, logs, state: safeState, ...body })
       } catch (error) {
-        send({
-          type: 'invoke-response',
-          token,
-          id: message.id,
-          ok: false,
-          error: `extractor的返回值无法传回宿主(请只返回普通的数据对象): ${errorMessage(error)}`,
-          logs,
-          state: safeState,
-        })
+        try {
+          send({
+            type: 'invoke-response',
+            token,
+            id: message.id,
+            ok: false,
+            error: `extractor的返回值无法传回宿主(请只返回普通的数据对象): ${errorMessage(error)}`,
+            logs,
+            state: safeState,
+          })
+        } catch {
+          // 通道已经断了，宿主会按超时处理
+        }
       }
     }
 

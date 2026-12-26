@@ -18,7 +18,7 @@ import {
 import { open as openFileDialog } from '@tauri-apps/plugin-dialog'
 import { useReaderStore, ZOOM_STEP, type ReaderDirection, type ReaderSpreadMode, type ReaderViewMode } from './readerStore.ts'
 import { spreadDisplay, type Spread } from './spread.ts'
-import { isCoarsePointer } from '../pointer.ts'
+import { isCoarsePointer, isEditableTarget, isInteractiveTarget, isKeyboardControlTarget } from '../pointer.ts'
 import PageImg from './PageImg.vue'
 import ContinuousView from './ContinuousView.vue'
 import { registerAgentDialog } from '../agent/dialogRegistry.ts'
@@ -99,16 +99,37 @@ const fitModel = computed<
     return { mode: 'single', bookW: dim.width * scale, bookH: dim.height * scale, scale }
   }
   const cur = displayOf(store.spreadIndex)
-  const leftDim = dimOf(cur.left)
-  const rightDim = dimOf(cur.right)
-  const height = Math.max(leftDim.height, rightDim.height)
-  const scale = (Math.min(availWInner / (leftDim.width + rightDim.width), availHInner / height)) * store.zoom
+  const leftDim = cur.left === undefined ? undefined : dimOf(cur.left)
+  const rightDim = cur.right === undefined ? undefined : dimOf(cur.right)
+  if (leftDim === undefined || rightDim === undefined) {
+    // 这屏只有一页(封面/横页/最后一页): 空白的半边没有尺寸可量，不能按兜底尺寸算——
+    // 那会把旁边这页挤小。竖页照书本的样子占一半、另一半留同样宽的白；横页(原书跨页扫描)独自铺满
+    const dim = leftDim ?? rightDim
+    if (dim !== undefined) {
+      const landscape = dim.width > dim.height
+      const width = landscape ? dim.width : dim.width * 2
+      const scale = (Math.min(availWInner / width, availHInner / dim.height)) * store.zoom
+      const pageW = dim.width * scale
+      return {
+        mode: 'double',
+        bookW: landscape ? pageW : pageW * 2,
+        bookH: dim.height * scale,
+        leftW: leftDim === undefined ? (landscape ? 0 : pageW) : pageW,
+        rightW: rightDim === undefined ? (landscape ? 0 : pageW) : pageW,
+        scale,
+      }
+    }
+  }
+  const left = leftDim ?? FALLBACK_DIM
+  const right = rightDim ?? FALLBACK_DIM
+  const height = Math.max(left.height, right.height)
+  const scale = (Math.min(availWInner / (left.width + right.width), availHInner / height)) * store.zoom
   return {
     mode: 'double',
-    bookW: (leftDim.width + rightDim.width) * scale,
+    bookW: (left.width + right.width) * scale,
     bookH: height * scale,
-    leftW: leftDim.width * scale,
-    rightW: rightDim.width * scale,
+    leftW: left.width * scale,
+    rightW: right.width * scale,
     scale,
   }
 })
@@ -465,10 +486,13 @@ function onAreaPointerDown(event: PointerEvent): void {
   if (event.button !== 0) {
     return
   }
+  // 书区里的按钮(章末提示条/错误关闭)自己处理点击: 不记翻页起点、不捕获指针。
+  // 一按下就捕获的话，随后的click会改派给书区，按钮收不到
+  if (isInteractiveTarget(event.target)) {
+    return
+  }
   dragStart = { x: event.clientX, y: event.clientY, panX: panX.value, panY: panY.value, t: event.timeStamp }
   dragging = false
-  // 捕获指针：拖到书区外松手也能收到pointerup
-  ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
 }
 
 function onAreaPointerMove(event: PointerEvent): void {
@@ -480,7 +504,15 @@ function onAreaPointerMove(event: PointerEvent): void {
   if (!dragging && Math.hypot(dx, dy) < DRAG_THRESHOLD) {
     return
   }
-  dragging = true
+  if (!dragging) {
+    dragging = true
+    // 真的开始拖拽了才捕获指针: 拖到书区外松手也能收到pointerup
+    try {
+      ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+    } catch {
+      // 指针已经抬起等情况捕获会失败，不影响后续
+    }
+  }
   panX.value = dragStart.panX + dx
   panY.value = dragStart.panY + dy
   clampPan()
@@ -568,6 +600,10 @@ function onWheel(event: WheelEvent): void {
 
 function onKeydown(event: KeyboardEvent): void {
   if (!store.showing) {
+    return
+  }
+  // 输入法组字中、焦点在输入框/下拉/滑块/单选这些自己要吃方向键的控件上时，快捷键让位
+  if (event.isComposing || isEditableTarget(event.target) || isKeyboardControlTarget(event.target)) {
     return
   }
   if (event.key === 'Escape') {

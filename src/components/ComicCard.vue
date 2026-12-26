@@ -26,8 +26,7 @@ async function pickComic() {
     console.error(result.error)
     return
   }
-  store.pickedComic = result.data
-  store.currentTabName = 'chapter'
+  store.openChapterDetail(result.data)
 }
 
 async function downloadComic() {

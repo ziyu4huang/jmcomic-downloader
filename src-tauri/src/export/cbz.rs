@@ -189,9 +189,11 @@ fn cbz_internal(
         let comic_info_xml = yaserde::ser::to_string_with_config(&comic_info, &cfg)
             .map_err(|err_msg| eyre!("序列化`ComicInfo.xml`失败: {err_msg}"))?;
 
-        // 创建cbz文件
-        let zip_file = std::fs::File::create(&zip_path)
-            .wrap_err(format!("创建文件`{}`失败", zip_path.display()))?;
+        // 先写`.part`再改名: 中途失败时不留下半截的cbz
+        let part_file = super::PartFile::new(&zip_path);
+        let zip_file = part_file
+            .create()
+            .wrap_err(format!("创建文件`{}`失败", part_file.part_path().display()))?;
         let mut zip_writer = ZipWriter::new(zip_file);
         // 把ComicInfo.xml写入cbz
         zip_writer
@@ -227,10 +229,14 @@ fn cbz_internal(
         zip_writer
             .finish()
             .wrap_err(format!("关闭`{}`失败", zip_path.display()))?;
+        part_file.commit()?;
 
         // 更新章节导出状态
         chapter_info.is_cbz_exported = true;
-        chapter_info.save_chapter_metadata()?;
+        // 只翻这一个标记，磁盘上已有的图片总数等其他字段保持不变
+        chapter_info.update_chapter_metadata(|metadata| {
+            metadata.insert("isCbzExported".to_string(), true.into());
+        })?;
 
         // 更新导出cbz的进度
         let current = current.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;

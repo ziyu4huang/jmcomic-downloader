@@ -11,6 +11,9 @@ import { computed, ref } from 'vue'
 import type { Ref } from 'vue'
 import type { ChapterInfo } from '../../bindings.ts'
 
+/** 章节面板的模式: 下载(勾选未下载的章节) / 导出(勾选已下载的章节) */
+export type ChapterPaneMode = 'download' | 'export'
+
 /** 章节的排序方式 */
 export type ChapterSortMode =
   /** 顺向: 来源站点的原始顺序 */
@@ -123,18 +126,26 @@ export function isVolumeChapterTitle(title: string): boolean {
 
 // endregion
 
-/** 非「正常章节」的关键词(番外/公告/贺图之类的杂篇)，命中即视为非正常章节(即使抓得到编号，如`番外1`) */
+/** 杂篇关键词(番外/公告/贺图之类)，命中即视为非正常章节(即使抓得到编号，如`第17卷番外`) */
 const ABNORMAL_KEYWORDS =
-  /番外|外傳|外传|特別|特别|特典|短篇|公告|感言|花絮|雜圖|杂图|賀圖|贺图|封面|封底|插圖|插图|彩頁|彩页|活動|活动|通知|預告|预告|作者的话|作者的話|問卷|问卷|紀念|纪念|完結|完结/
+  /番外|外傳|外传|特別|特别|特典|短篇|公告|感言|花絮|雜圖|杂图|賀圖|贺图|封面|封底|插圖|插图|彩頁|彩页|活動|活动|通知|預告|预告|作者的话|作者的話|問卷|问卷|紀念|纪念/
 
-/** 标题是否「不像正常章节」(命中番外/公告等关键词) */
+/** 完结之类的状态词常出现在正式章节的标题末尾(`第120話 完結`)，只在抓不到编号时才算非正常章节 */
+const STATUS_KEYWORDS = /完結|完结/
+
+/** 标题是否「不像正常章节」(抓不到编号，或命中番外/公告等关键词) */
 export function isAbnormalChapterTitle(title: string): boolean {
-  return ABNORMAL_KEYWORDS.test(title)
+  return ABNORMAL_KEYWORDS.test(title) || (STATUS_KEYWORDS.test(title) && parseChapterNumber(title) === null)
 }
 
 /** 标题是否像正常章节(抓得到编号且不含杂篇关键词) */
 export function isNormalChapterTitle(title: string): boolean {
   return parseChapterNumber(title) !== null && !isAbnormalChapterTitle(title)
+}
+
+/** 章节现在能不能加入下载: 已下载的、已经在队列里(未完成)的不用再下 */
+export function isChapterDownloadable(chapter: ChapterInfo, queuedChapterIds: ReadonlySet<number>): boolean {
+  return chapter.isDownloaded !== true && !queuedChapterIds.has(chapter.chapterId)
 }
 
 /**

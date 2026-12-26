@@ -1,14 +1,18 @@
 <script setup lang="tsx">
-import { PartialSelectionOptions, SelectionArea, SelectionEvent } from '@viselect/vue'
-import { computed, defineComponent, nextTick, PropType, ref, watch, watchEffect, useTemplateRef } from 'vue'
+/**
+ * 章节面板的导出页: 勾选已下载的章节导出成PDF/CBZ。
+ * 排序/过滤/面板切换在父级的ChapterToolbar里，这里只有选择栏、章节列表与吸底的导出栏
+ */
+import { PartialSelectionOptions, SelectionArea } from '@viselect/vue'
+import { computed, defineComponent, PropType, ref, watch, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ChapterInfo, commands, DownloadTaskState } from '../../../bindings.ts'
+import { NButton, NCheckbox, NEmpty, NIcon, NDropdown, NPopover, useMessage } from 'naive-ui'
+import { PhCaretLeft, PhCaretRight, PhPalette } from '@phosphor-icons/vue'
 import { useStore } from '../../../store.ts'
-import { DropdownOption, NButton, NCheckbox, NDropdown, NEmpty, NIcon, NPopover, NRadioButton, NRadioGroup, NSelect } from 'naive-ui'
-import type { SelectOption } from 'naive-ui'
-import { ChapterPaneMode } from '../ChapterPane.vue'
-import { PhPalette } from '@phosphor-icons/vue'
-import { CHAPTER_SORT_MODES, isNormalChapterTitle, useChapterOrdering } from '../chapterOrdering.ts'
+import { isNormalChapterTitle, useChapterOrdering } from '../chapterOrdering.ts'
+import { useChapterSelection } from '../useChapterSelection.ts'
+import SelectionBar from './SelectionBar.vue'
 
 type State = DownloadTaskState | 'Idle'
 
@@ -16,11 +20,7 @@ const { t } = useI18n()
 
 const store = useStore()
 
-const props = defineProps<{
-  reload: () => void
-}>()
-
-const chapterPaneMode = defineModel<ChapterPaneMode>('chapterPaneMode', { required: true })
+const message = useMessage()
 
 const selectionOptions: PartialSelectionOptions = {
   selectables: '.selectable',
@@ -29,158 +29,86 @@ const selectionOptions: PartialSelectionOptions = {
 }
 
 const chapterInfos = computed<ChapterInfo[]>(() => store.pickedComic?.chapterInfos ?? [])
-// 章节排序/过滤(与下载面板共用同一份设置)，导出顺序与列表显示顺序一致
-const { sortMode, filterAbnormal, chapterType, visibleChapters, abnormalCount, episodeCount, volumeCount, filterReliable } =
-  useChapterOrdering(chapterInfos)
-const sortOptions = computed<SelectOption[]>(() =>
-  CHAPTER_SORT_MODES.map((mode) => ({ label: t(`chapter.sort.${mode}`), value: mode })),
-)
-const checkedIds = ref<Set<number>>(new Set())
-const selectedIds = ref<Set<number>>(new Set())
-const exportingChapterIds = ref<Set<number>>(new Set())
-const selectionAreaRef = useTemplateRef('selectionAreaRef')
+// 当前列表(排序/过滤后)，导出顺序与它一致；设置本体在ChapterToolbar，这里是同一份单例状态
+const { visibleChapters } = useChapterOrdering(chapterInfos)
 
-function clearCheckedAndSelected() {
-  checkedIds.value.clear()
-  selectedIds.value.clear()
-  selectionAreaRef.value?.selection?.clearSelection()
+/** 正在导出的章节 */
+const exportingChapterIds = ref<Set<number>>(new Set())
+
+/** 能导出的章节: 已下载、不在下载队列里、也没在导出 */
+function isChapterSelectable(chapter: ChapterInfo) {
+  return isDownloadedChapter(chapter) && !isDownloadingChapter(chapter) && !exportingChapterIds.value.has(chapter.chapterId)
 }
+
+const {
+  checkedIds,
+  selectionAreaRef,
+  clear,
+  onStart,
+  onMove,
+  onStop,
+  isChecked,
+  setChecked,
+  checkAll,
+  invertAll,
+  dropdownX,
+  dropdownY,
+  dropdownShowing,
+  dropdownOptions,
+  showDropdown,
+} = useChapterSelection({ isSelectable: isChapterSelectable, target: visibleChapters })
+
+/**
+ * 章节很多时一次性渲染所有勾选框会拖慢界面，所以分页渲染(勾选状态不随翻页丢失)
+ */
+const CHAPTER_PAGE_SIZE = 90
+const chapterPage = ref<number>(1)
+const chapterPageCount = computed(() => Math.max(1, Math.ceil(visibleChapters.value.length / CHAPTER_PAGE_SIZE)))
+const pagedChapters = computed(() => {
+  const start = (chapterPage.value - 1) * CHAPTER_PAGE_SIZE
+  return visibleChapters.value.slice(start, start + CHAPTER_PAGE_SIZE)
+})
 
 watch(
   () => store.pickedComic,
   () => {
-    clearCheckedAndSelected()
+    clear()
     exportingChapterIds.value.clear()
+    chapterPage.value = 1
   },
 )
 
 watchEffect(() => {
-  if (store.pickedComic === undefined) {
-    return
-  }
-
-  const selectableChapterIds = new Set(
-    chapterInfos.value.filter((chapter) => isChapterSelectable(chapter)).map((chapter) => chapter.chapterId),
-  )
-
-  for (const id of checkedIds.value) {
-    if (!selectableChapterIds.has(id)) {
-      checkedIds.value.delete(id)
-    }
-  }
-
-  for (const id of selectedIds.value) {
-    if (!selectableChapterIds.has(id)) {
-      selectedIds.value.delete(id)
-    }
+  if (chapterPage.value > chapterPageCount.value) {
+    chapterPage.value = chapterPageCount.value
   }
 })
 
-function extractIds(elements: Element[]): number[] {
-  return elements
-    .map((element) => element.getAttribute('data-key'))
-    .filter(Boolean)
-    .map(Number)
-    .filter((id) => chapterInfos.value.find((chapter) => chapter.chapterId === id) !== undefined)
-}
-
-function unselectAll({ event, selection }: SelectionEvent) {
-  if (!event?.ctrlKey && !event?.metaKey) {
-    selection.clearSelection()
-    selectedIds.value.clear()
-  }
-}
-
-function updateSelectedIds({
-  store: {
-    changed: { added, removed },
-  },
-}: SelectionEvent) {
-  extractIds(added).forEach((id) => selectedIds.value.add(id))
-  extractIds(removed).forEach((id) => selectedIds.value.delete(id))
-}
-
-const dropdownX = ref<number>(0)
-const dropdownY = ref<number>(0)
-const dropdownShowing = ref<boolean>(false)
-const dropdownOptions = computed<DropdownOption[]>(() => [
-  {
-    label: t('checkboxMenu.check'),
-    key: 'check',
-    props: {
-      onClick: () => {
-        selectedIds.value.forEach((id) => checkedIds.value.add(id))
-        dropdownShowing.value = false
-      },
-    },
-  },
-  {
-    label: t('checkboxMenu.uncheck'),
-    key: 'uncheck',
-    props: {
-      onClick: () => {
-        selectedIds.value.forEach((id) => checkedIds.value.delete(id))
-        dropdownShowing.value = false
-      },
-    },
-  },
-  {
-    label: t('checkboxMenu.selectAll'),
-    key: 'check-all',
-    props: {
-      onClick: () => {
-        // 全选只作用于当前显示的章节(排序/过滤后的列表)
-        visibleChapters.value
-          .filter((chapter) => isChapterSelectable(chapter))
-          .forEach((chapter) => checkedIds.value.add(chapter.chapterId))
-        dropdownShowing.value = false
-      },
-    },
-  },
-  {
-    label: t('checkboxMenu.uncheckAll'),
-    key: 'uncheck-all',
-    props: {
-      onClick: () => {
-        checkedIds.value.clear()
-        dropdownShowing.value = false
-      },
-    },
-  },
-])
-
-async function showDropdown(e: MouseEvent) {
-  dropdownShowing.value = false
-  await nextTick()
-  dropdownShowing.value = true
-  dropdownX.value = e.clientX
-  dropdownY.value = e.clientY
+/** 勾选的章节(按列表显示顺序) */
+function checkedChapterIds(): number[] {
+  return visibleChapters.value
+    .filter((chapter) => isChapterSelectable(chapter) && checkedIds.value.has(chapter.chapterId))
+    .map((chapter) => chapter.chapterId)
 }
 
 async function exportPdf() {
   if (store.pickedComic === undefined) {
     return
   }
-
-  // 导出顺序与列表显示顺序一致
-  const chapterIds = visibleChapters.value
-    .filter((chapter) => isChapterSelectable(chapter) && checkedIds.value.has(chapter.chapterId))
-    .map((chapter) => chapter.chapterId)
+  const chapterIds = checkedChapterIds()
   if (chapterIds.length === 0) {
     return
   }
 
   store.progressesPaneTabName = 'export'
   chapterIds.forEach((id) => exportingChapterIds.value.add(id))
+  clear()
 
   const result = await commands.exportPdfChapters(store.pickedComic, chapterIds)
   if (result.status === 'error') {
     console.error(result.error)
-    chapterIds.forEach((id) => exportingChapterIds.value.delete(id))
-    return
+    message.error(`${result.error.err_title}: ${result.error.message}`)
   }
-
-  clearCheckedAndSelected()
   exportingChapterIds.value.clear()
 }
 
@@ -188,26 +116,20 @@ async function exportCbz() {
   if (store.pickedComic === undefined) {
     return
   }
-
-  // 导出顺序与列表显示顺序一致
-  const chapterIds = visibleChapters.value
-    .filter((chapter) => isChapterSelectable(chapter) && checkedIds.value.has(chapter.chapterId))
-    .map((chapter) => chapter.chapterId)
+  const chapterIds = checkedChapterIds()
   if (chapterIds.length === 0) {
     return
   }
 
   store.progressesPaneTabName = 'export'
   chapterIds.forEach((id) => exportingChapterIds.value.add(id))
+  clear()
 
   const result = await commands.exportCbzChapters(store.pickedComic, chapterIds)
   if (result.status === 'error') {
     console.error(result.error)
-    chapterIds.forEach((id) => exportingChapterIds.value.delete(id))
-    return
+    message.error(`${result.error.err_title}: ${result.error.message}`)
   }
-
-  clearCheckedAndSelected()
   exportingChapterIds.value.clear()
 }
 
@@ -224,14 +146,6 @@ function isDownloadedChapter(chapter: ChapterInfo) {
   return chapter.isDownloaded === true
 }
 
-function isExportingChapter(chapter: ChapterInfo) {
-  return exportingChapterIds.value.has(chapter.chapterId)
-}
-
-function isChapterSelectable(chapter: ChapterInfo) {
-  return !isDownloadingChapter(chapter) && isDownloadedChapter(chapter) && !isExportingChapter(chapter)
-}
-
 const ChapterCheckbox = defineComponent({
   name: 'ChapterCheckbox',
   props: {
@@ -245,10 +159,10 @@ const ChapterCheckbox = defineComponent({
       <NCheckbox
         data-key={props.chapter.chapterId}
         class={[
-          'hover:bg-gray-200!',
+          'chapter-row',
           {
             selectable: isChapterSelectable(props.chapter),
-            selected: selectedIds.value.has(props.chapter.chapterId),
+            selected: isChecked(props.chapter),
             downloading: isDownloadingChapter(props.chapter),
             pdfExported: props.chapter.isPdfExported && !props.chapter.isCbzExported,
             cbzExported: props.chapter.isCbzExported && !props.chapter.isPdfExported,
@@ -256,14 +170,8 @@ const ChapterCheckbox = defineComponent({
             abnormal: !isNormalChapterTitle(props.chapter.chapterTitle),
           },
         ]}
-        checked={checkedIds.value.has(props.chapter.chapterId)}
-        onUpdate:checked={(checked: boolean) => {
-          if (checked) {
-            checkedIds.value.add(props.chapter.chapterId)
-          } else {
-            checkedIds.value.delete(props.chapter.chapterId)
-          }
-        }}
+        checked={isChecked(props.chapter)}
+        onUpdate:checked={(checked: boolean) => setChecked(props.chapter, checked)}
         label={props.chapter.chapterTitle}
         disabled={!isChapterSelectable(props.chapter)}
       />
@@ -273,43 +181,18 @@ const ChapterCheckbox = defineComponent({
 </script>
 
 <template>
-  <div v-if="store.pickedComic !== undefined" class="flex-1 flex flex-col overflow-auto">
-    <div class="flex items-center flex-wrap select-none pt-2 gap-1 px-2">
-      <n-radio-group v-model:value="chapterPaneMode" size="small">
-        <n-radio-button value="download">{{ t('chapter.mode.download') }}</n-radio-button>
-        <n-radio-button value="export">{{ t('chapter.mode.export') }}</n-radio-button>
-      </n-radio-group>
-      <!-- 排序与过滤(与下载面板共用设置) -->
-      <n-select
-        v-model:value="sortMode"
-        class="w-32!"
-        size="small"
-        :options="sortOptions"
-        :aria-label="t('chapter.sort.label')" />
-      <n-checkbox v-model:checked="filterAbnormal" size="small" class="select-none">
-        {{ t('chapter.filterNormal') }}
-      </n-checkbox>
-      <span v-if="abnormalCount > 0" class="text-xs text-gray select-none">
-        {{
-          filterAbnormal && filterReliable
-            ? t('chapter.abnormalHidden', { count: abnormalCount })
-            : t('chapter.abnormalShown', { count: abnormalCount })
-        }}
-      </span>
-      <span v-if="!filterReliable" class="text-xs text-gray select-none">{{ t('chapter.sortRuleUnclear') }}</span>
-      <!-- 类型切换(与下载面板共用设置): 单行本(第N卷)与连载话(第N話)混排的漫画才显示 -->
-      <n-radio-group
-        v-if="volumeCount > 0"
-        v-model:value="chapterType"
-        size="small"
-        :aria-label="t('chapter.type.label')">
-        <n-radio-button value="all">{{ t('chapter.type.all') }}({{ chapterInfos.length }})</n-radio-button>
-        <n-radio-button value="episode">{{ t('chapter.type.episode') }}({{ episodeCount }})</n-radio-button>
-        <n-radio-button value="volume">{{ t('chapter.type.volume') }}({{ volumeCount }})</n-radio-button>
-      </n-radio-group>
-      <n-popover placement="bottom" trigger="hover" raw>
+  <div v-if="store.pickedComic !== undefined" class="flex-1 min-h-0 flex flex-col">
+    <SelectionBar :count="checkedIds.size" :total="visibleChapters.length" @select-all="checkAll" @invert="invertAll" @clear="clear">
+      <!-- 底色含义: 导出过的章节按格式上色 -->
+      <n-popover placement="bottom-end" trigger="hover" raw>
         <template #trigger>
-          <n-icon class="ml-1 cursor-help" size="22"><PhPalette /></n-icon>
+          <n-button quaternary circle size="tiny" :aria-label="t('chapter.export.legend')">
+            <template #icon>
+              <n-icon size="18">
+                <PhPalette />
+              </n-icon>
+            </template>
+          </n-button>
         </template>
         <div class="flex flex-col gap-1 text-xs leading-5 bg-white p-2 rounded-lg">
           <div class="flex items-center gap-2">
@@ -326,21 +209,57 @@ const ChapterCheckbox = defineComponent({
           </div>
         </div>
       </n-popover>
-      <n-button class="ml-auto" size="small" @click="props.reload">{{ t('chapter.refresh') }}</n-button>
-      <n-button size="small" type="primary" @click="exportCbz">{{ t('downloaded.exportCbz') }}</n-button>
-      <n-button size="small" type="primary" @click="exportPdf">{{ t('downloaded.exportPdf') }}</n-button>
-    </div>
+      <template v-if="chapterPageCount > 1">
+        <n-button quaternary circle size="tiny" :disabled="chapterPage <= 1" :aria-label="t('common.prevPage')" @click="chapterPage -= 1">
+          <template #icon>
+            <n-icon size="16">
+              <PhCaretLeft />
+            </n-icon>
+          </template>
+        </n-button>
+        <span class="text-sm text-gray whitespace-nowrap select-none">{{ chapterPage }} / {{ chapterPageCount }}</span>
+        <n-button
+          quaternary
+          circle
+          size="tiny"
+          :disabled="chapterPage >= chapterPageCount"
+          :aria-label="t('common.nextPage')"
+          @click="chapterPage += 1">
+          <template #icon>
+            <n-icon size="16">
+              <PhCaretRight />
+            </n-icon>
+          </template>
+        </n-button>
+      </template>
+    </SelectionBar>
 
-    <SelectionArea ref="selectionAreaRef" :options="selectionOptions" @move="updateSelectedIds" @start="unselectAll" />
+    <SelectionArea
+      ref="selectionAreaRef"
+      :options="selectionOptions"
+      @start="onStart"
+      @move="onMove"
+      @stop="onStop" />
 
     <div
-      class="chapter-export-pane-selection-container box-border p-2 overflow-auto h-full"
+      class="chapter-export-pane-selection-container flex-1 min-h-0 overflow-auto box-border px-2 py-2 select-none"
       @contextmenu="showDropdown">
       <!-- 类型过滤后没有章节时给个说明，避免看起来像加载失败 -->
-      <n-empty v-if="visibleChapters.length === 0" class="mt-8" :description="t('chapter.typeEmpty')" />
-      <div v-else class="grid grid-cols-3 gap-1.5 w-full">
-        <ChapterCheckbox v-for="chapter in visibleChapters" :key="chapter.chapterId" :chapter="chapter" />
+      <n-empty v-if="pagedChapters.length === 0" class="mt-8" :description="t('chapter.typeEmpty')" />
+      <div v-else class="grid grid-cols-1 min-[768px]:grid-cols-2 min-[1500px]:grid-cols-3 gap-2 w-full">
+        <ChapterCheckbox v-for="chapter in pagedChapters" :key="chapter.chapterId" :chapter="chapter" />
       </div>
+    </div>
+
+    <!-- 吸底导出栏: 一直显示(没勾选时按钮不可点) -->
+    <div class="pane-actionbar">
+      <span class="text-sm whitespace-nowrap select-none">{{ t('chapter.selectedCount', { count: checkedIds.size }) }}</span>
+      <n-button class="flex-1" type="primary" :disabled="checkedIds.size === 0" @click="exportCbz">
+        {{ t('downloaded.exportCbz') }}
+      </n-button>
+      <n-button class="flex-1" type="primary" :disabled="checkedIds.size === 0" @click="exportPdf">
+        {{ t('downloaded.exportPdf') }}
+      </n-button>
     </div>
 
     <n-dropdown
@@ -355,8 +274,12 @@ const ChapterCheckbox = defineComponent({
 </template>
 
 <style scoped>
-.chapter-export-pane-selection-container {
-  @apply select-none overflow-auto;
+:deep(.n-checkbox__label) {
+  @apply overflow-hidden whitespace-nowrap text-ellipsis;
+}
+
+:deep(.chapter-row.n-checkbox) {
+  @apply w-full;
 }
 
 .chapter-export-pane-selection-container .pdfExported {
@@ -376,16 +299,13 @@ const ChapterCheckbox = defineComponent({
   @apply opacity-55;
 }
 
+/* 框选经过的行: 勾上并高亮 */
 .chapter-export-pane-selection-container .selected {
   @apply bg-[rgb(204,232,255)] !important;
 }
 
 .chapter-export-pane-selection-container .downloading {
   @apply bg-[rgba(114,46,209,0.16)];
-}
-
-:deep(.n-checkbox__label) {
-  @apply overflow-hidden whitespace-nowrap text-ellipsis;
 }
 
 :global(.selection-area) {

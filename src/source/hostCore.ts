@@ -100,6 +100,8 @@ interface HttpLimiter {
   inFlight: number
   /** 等待名额的请求 */
   queue: QueuedHttp[]
+  /** 名额的代数: worker重启后加一，旧代请求迟到的归还不再扣减名额 */
+  generation: number
 }
 
 interface QueuedHttp {
@@ -301,17 +303,22 @@ export class ExtractorHost {
     }
     this.pendingInvokes.clear()
 
-    // 排队中的请求所属的调用已经失败，不必再发
+    // 排队中的请求所属的调用已经失败，不必再发；进行中的名额整体清零重算:
+    // 那些请求的归还不会再传回来(消息带旧token会被丢弃)，不清的话之后的请求要排在幽灵名额后面
     for (const limiter of this.limiters.values()) {
       for (const waiting of limiter.queue.splice(0)) {
         waiting.reject(new Error(`extractor worker已重启(${reason})`))
       }
+      limiter.inFlight = 0
+      limiter.generation += 1
     }
   }
 
   /** 代发extractor请求的http请求，每个漫画源同时进行的请求数不超过上限 */
   private async handleHttp(token: number, message: HttpMessage): Promise<void> {
     const limiter = this.getLimiter(message.sourceId)
+    // 名额属于哪一代: worker重启后旧代的归还会被忽略
+    let generation = limiter.generation
     if (limiter.inFlight >= MAX_HTTP_CONCURRENCY) {
       const handedOver = new Promise<void>((resolve, reject) => {
         limiter.queue.push({ resolve, reject })
@@ -322,6 +329,8 @@ export class ExtractorHost {
         return
       }
       // 名额由上一个请求直接交出，`inFlight`不变
+      // 排队期间可能重启过worker，按拿到名额时的代数算
+      generation = limiter.generation
     } else {
       limiter.inFlight += 1
     }
@@ -347,19 +356,23 @@ export class ExtractorHost {
     if (token === this.workerToken) {
       this.worker?.postMessage(response)
     }
-    this.releaseHttpSlot(limiter)
+    this.releaseHttpSlot(limiter, generation)
   }
 
   private getLimiter(sourceId: string): HttpLimiter {
     let limiter = this.limiters.get(sourceId)
     if (limiter === undefined) {
-      limiter = { inFlight: 0, queue: [] }
+      limiter = { inFlight: 0, queue: [], generation: 0 }
       this.limiters.set(sourceId, limiter)
     }
     return limiter
   }
 
-  private releaseHttpSlot(limiter: HttpLimiter) {
+  private releaseHttpSlot(limiter: HttpLimiter, generation: number) {
+    // worker重启时名额已经整体清零重算过了，旧代请求迟到的那一次归还不能再扣
+    if (generation !== limiter.generation) {
+      return
+    }
     // 有排队的请求时把名额直接交给它，避免被新来的请求插队
     const next = limiter.queue.shift()
     if (next === undefined) {

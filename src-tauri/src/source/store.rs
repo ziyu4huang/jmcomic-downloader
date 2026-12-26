@@ -120,7 +120,9 @@ pub fn save_source(app: &AppHandle, source: &SourceFile) -> eyre::Result<()> {
     }
 
     let json = serde_json::to_string_pretty(source).wrap_err("将SourceFile序列化为json失败")?;
-    std::fs::write(&path, json).wrap_err(format!("写入漫画源文件`{}`失败", path.display()))
+    // 原子写: 用户自己写的extractor脚本存在这里，保存时被杀不能留下半截文件
+    crate::utils::write_atomic(&path, json.as_bytes())
+        .wrap_err(format!("写入漫画源文件`{}`失败", path.display()))
 }
 
 pub fn delete_source(app: &AppHandle, source_id: &str) -> eyre::Result<()> {
@@ -195,7 +197,8 @@ pub fn save_state(app: &AppHandle, source_id: &str, state: &serde_json::Value) -
     }
 
     let json = serde_json::to_string_pretty(state).wrap_err("将漫画源状态序列化为json失败")?;
-    std::fs::write(&path, json).wrap_err(format!("写入漫画源状态文件`{}`失败", path.display()))
+    crate::utils::write_atomic(&path, json.as_bytes())
+        .wrap_err(format!("写入漫画源状态文件`{}`失败", path.display()))
 }
 
 fn favorites_path(app: &AppHandle) -> eyre::Result<PathBuf> {
@@ -230,11 +233,16 @@ fn save_favorites(app: &AppHandle, favorites: &[SourceFavoriteItem]) -> eyre::Re
     }
 
     let json = serde_json::to_string_pretty(favorites).wrap_err("将收藏列表序列化为json失败")?;
-    std::fs::write(&path, json).wrap_err(format!("写入收藏文件`{}`失败", path.display()))
+    crate::utils::write_atomic(&path, json.as_bytes())
+        .wrap_err(format!("写入收藏文件`{}`失败", path.display()))
 }
+
+/// 收藏的读-改-写串行锁: 两个收藏操作同时进来会互相覆盖对方的改动
+static FAVORITES_LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
 /// 加入本地收藏(同一本漫画只保留一条，收藏时间刷新)，返回更新后的收藏列表
 pub fn add_favorite(app: &AppHandle, mut item: SourceFavoriteItem) -> eyre::Result<Vec<SourceFavoriteItem>> {
+    let _guard = FAVORITES_LOCK.lock();
     let mut favorites = list_favorites(app);
     favorites.retain(|favorite| favorite.source_id != item.source_id || favorite.comic_id != item.comic_id);
     if item.added_at == 0 {
@@ -242,13 +250,14 @@ pub fn add_favorite(app: &AppHandle, mut item: SourceFavoriteItem) -> eyre::Resu
     }
     favorites.push(item);
     // 新收藏的排前面
-    favorites.sort_by(|a, b| b.added_at.cmp(&a.added_at));
+    favorites.sort_by_key(|favorite| std::cmp::Reverse(favorite.added_at));
     save_favorites(app, &favorites)?;
     Ok(favorites)
 }
 
 /// 移除本地收藏，返回更新后的收藏列表
 pub fn remove_favorite(app: &AppHandle, source_id: &str, comic_id: &str) -> eyre::Result<Vec<SourceFavoriteItem>> {
+    let _guard = FAVORITES_LOCK.lock();
     let mut favorites = list_favorites(app);
     favorites.retain(|favorite| favorite.source_id != source_id || favorite.comic_id != comic_id);
     save_favorites(app, &favorites)?;

@@ -108,6 +108,7 @@ pub struct ResolveGate {
 }
 
 impl ResolveGate {
+    #[cfg(test)]
     pub fn new() -> Self {
         Self::default()
     }
@@ -135,7 +136,8 @@ impl ResolveGate {
         }
     }
 
-    /// 当前是否处于封禁期(日志用)
+    /// 当前是否处于封禁期(测试用)
+    #[cfg(test)]
     pub fn is_blocked(&self, now: Instant) -> bool {
         self.blocked_until.is_some_and(|until| now < until)
     }

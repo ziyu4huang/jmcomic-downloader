@@ -12,6 +12,7 @@ const en: typeof zhCN = {
     tags: 'Tags: {tags}',
     status: 'Status: {status}',
     openDownloadDir: 'Open download folder',
+    back: 'Back',
   },
 
   tabs: {
@@ -19,7 +20,6 @@ const en: typeof zhCN = {
     favorite: 'Favorites',
     weekly: 'Weekly',
     downloaded: 'Library',
-    source: 'Sources',
     chapter: 'Chapters',
   },
 
@@ -27,7 +27,7 @@ const en: typeof zhCN = {
     login: 'Sign in',
     log: 'Logs',
     about: 'About',
-    configSaved: 'Settings saved',
+    configSaveFailed: 'Failed to save settings',
     autoLoginSuccess: 'Signed in automatically',
   },
 
@@ -47,8 +47,12 @@ const en: typeof zhCN = {
       view: 'Most viewed',
       picture: 'Most images',
       like: 'Most liked',
+      label: 'Sort by',
     },
     inputLabel: 'Keyword',
+    inputLabelTouch: 'Keyword',
+    emptyPrompt: 'Type a keyword to search; a JM id or link also works',
+    emptyPromptSource: 'Type a keyword to search, or open Weekly to browse this source\'s lists',
     aria: 'Search',
     warn: {
       inProgress: 'A search is already running, please wait',
@@ -67,12 +71,14 @@ const en: typeof zhCN = {
       updateTime: 'Updated at',
     },
     folderAll: 'All',
-    syncButton: 'Out of sync? Click me',
+    folderAria: 'Favorites folder',
+    sortAria: 'Favorites sort order',
+    syncButton: 'Sync favorites',
     syncDone: 'Favorites synced',
-    updateComics: 'Update comics',
-    deprecated: 'Deprecated, use {update} in {local} instead',
     emptyNoSource: 'Enable a source in `Sources` first',
     emptyNoFavorites: 'Nothing here yet — star a comic in Search or Weekly to favorite it',
+    loginRequired: 'Sign in to see your JM favorites',
+    emptyList: 'Nothing in this folder yet',
     downloadAllButton: 'Download all favorites',
     gettingFavorites: 'Fetching favorites',
     gettingFavoritesProgress: 'Fetching comics in favorites ({current}/{total})',
@@ -108,11 +114,12 @@ const en: typeof zhCN = {
     },
     exportCbz: 'Export CBZ',
     exportPdf: 'Export PDF',
-    hintDrag: 'Drag with left button to box-select, right button for menu',
-    hintDragTouch: 'Drag to box-select',
-    hintButtons: 'Buttons on the right apply to checked items',
     stats: '{comics} comics, {progress} chapters downloaded',
     chapterProgress: '{done}/{total} chapters downloaded',
+    checkPage: 'Select page',
+    checkedCount: '{count} selected',
+    empty: 'Your library is empty. Downloaded comics show up here',
+    checkComic: 'Select {title}',
     exportedCbz: 'Export CBZ',
     exportedPdf: 'Export PDF',
     deleteComic: 'Delete this comic',
@@ -127,6 +134,11 @@ const en: typeof zhCN = {
     uncheck: 'Uncheck',
     selectAll: 'Select all',
     uncheckAll: 'Uncheck all',
+    invert: 'Invert',
+  },
+
+  selectionBar: {
+    selectAllHint: 'Check all {count} available chapters in the list',
   },
 
   updateComics: {
@@ -148,19 +160,21 @@ const en: typeof zhCN = {
   },
 
   chapter: {
-    empty: 'Select a comic first (Search, Favorites, Weekly, Library, Sources)',
+    empty: 'Pick a comic first (Search, Favorites, Weekly, Library)',
     sourceTag: 'Source: {name}',
     mode: {
       download: 'Download',
       export: 'Export',
+      label: 'Chapter panel',
     },
     check: 'Check',
     refresh: 'Refresh',
     downloadChecked: 'Download checked',
+    downloadQueued: 'Queued {count} chapters for download',
+    downloadQueueFailed: 'Failed to create download tasks',
     readChapter: 'Read this chapter',
     abnormalMark: 'Non-standard chapter (extra/announcement)',
     selectedCount: '{count} selected',
-    pageOf: 'Page {page}/{total}',
     sort: {
       label: 'Chapter order',
       site: 'Site order',
@@ -196,6 +210,7 @@ const en: typeof zhCN = {
       legendPdfOnly: 'PDF exported before',
       legendCbzOnly: 'CBZ exported before',
       legendBoth: 'Both exported before',
+      legend: 'Color legend',
     },
     metaFix: {
       title: 'Fix metadata',
@@ -238,8 +253,6 @@ const en: typeof zhCN = {
       completed: 'Completed',
       export: 'Exports',
     },
-    hintDblclick: 'Drag to box-select, right button for menu, double click to pause/resume',
-    hintDblclickTouch: 'Drag to box-select, double tap to pause/resume',
     summary: {
       none: 'No active downloads',
       active: '{count} tasks · {done}/{total} pages',
@@ -260,8 +273,10 @@ const en: typeof zhCN = {
     resumeAll: 'Resume all ({count})',
     resumeAllDone: 'Resumed {count} tasks',
     restored: 'Restored {count} unfinished download tasks, resuming download',
-    hintDrag: 'Drag to box-select, right button for menu',
-    hintDragTouch: 'Drag to box-select',
+    rowHint: 'Double-click to pause/resume',
+    selectTask: 'Select task {title}',
+    selectedCount: '{count} tasks selected',
+    emptyUncompleted: 'No downloads in progress',
     menu: {
       selectAll: 'Select all',
       resume: 'Resume',
@@ -279,6 +294,9 @@ const en: typeof zhCN = {
       pdfMergeFailed: 'PDF merge failed',
       pdfMergeDone: 'PDF merged',
       openExportDir: 'Open export folder',
+      recordCount: '{count} export records',
+      removeRecords: 'Remove {count} records',
+      empty: 'No export records yet',
     },
   },
 

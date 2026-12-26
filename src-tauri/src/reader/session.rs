@@ -184,7 +184,7 @@ pub fn open_path_session(path: &Path) -> eyre::Result<(ReaderSession, ReaderSess
         "cbz" | "zip" => {
             let zip_file = std::fs::File::open(path)
                 .wrap_err(format!("打开文件`{}`失败", path.display()))?;
-            let mut archive =
+            let archive =
                 ZipArchive::new(zip_file).wrap_err(format!("解析CBZ`{}`失败", path.display()))?;
             // 用`file_names()`收集条目名(不用`by_index`，它会对非UTF-8条目名报错丢条目)，
             // 按名称排序(与文件夹来源的排序规则一致)；条目名只在会话内部用来查找，乱码不影响显示

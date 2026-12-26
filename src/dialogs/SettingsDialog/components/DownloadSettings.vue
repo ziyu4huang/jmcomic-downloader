@@ -1,20 +1,14 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useStore } from '../../../store.ts'
-import { NCheckbox, NInput, NRadio, NRadioGroup, NTooltip, useMessage } from 'naive-ui'
+import { NCheckbox, NInput, NRadio, NRadioGroup, NTooltip } from 'naive-ui'
 
 const { t } = useI18n()
 
 const store = useStore()
 
-const message = useMessage()
-
 const dirFmt = ref<string>(store.config?.dirFmt ?? '')
-
-watch([() => store.config?.apiDomainMode, () => store.config?.customApiDomain], () => {
-  message.warning(t('settings.download.intervalWarning'))
-})
 </script>
 
 <template>

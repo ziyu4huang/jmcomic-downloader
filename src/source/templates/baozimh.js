@@ -456,13 +456,22 @@ async function solveChallenge(ctx, failedResp) {
   const verifyUrl = field(/verifyUrl:"([^"]+)"/)
   const difficultyBits = Number(field(/difficultyBits:(\d+)/))
 
-  // 算出一个nonce，让sha256("gatekeeper-pow-v1:<id>:<nonce>")的前导零比特数达到难度
+  // 算出一个nonce，让sha256("gatekeeper-pow-v1:<id>:<nonce>")的前导零比特数达到难度。
+  // 难度与时间都要设上限: 这是所有漫画源共用的worker里的同步循环，
+  // 站点一旦给出异常的难度值(或有人伪造挑战页)，不设上限就会把别的漫画源一起卡死
+  if (!Number.isInteger(difficultyBits) || difficultyBits < 1 || difficultyBits > MAX_POW_DIFFICULTY) {
+    throw new Error(`反爬挑战的难度异常(${difficultyBits}比特)，已放弃求解`)
+  }
   const prefix = `gatekeeper-pow-v1:${challengeId}:`
+  const deadline = Date.now() + POW_TIME_BUDGET_MS
   let nonce = 0
   for (; ; nonce++) {
     const digest = ctx.crypto.sha256(`${prefix}${nonce}`)
     if (leadingZeroBits(digest) >= difficultyBits) {
       break
+    }
+    if ((nonce & 0xfff) === 0 && Date.now() > deadline) {
+      throw new Error(`反爬挑战在${POW_TIME_BUDGET_MS / 1000}秒内没有算出来(难度${difficultyBits}比特)，已放弃`)
     }
   }
   ctx.log(`反爬挑战已解开(nonce=${nonce}, 难度=${difficultyBits}比特)`)
@@ -490,6 +499,10 @@ async function solveChallenge(ctx, failedResp) {
 }
 
 /** 十六进制哈希值的前导零比特数 */
+/** 能接受的最大PoW难度(真实站点是16比特)与最长求解时间 */
+const MAX_POW_DIFFICULTY = 24
+const POW_TIME_BUDGET_MS = 15_000
+
 function leadingZeroBits(digest) {
   let bits = 0
   for (const digit of digest) {

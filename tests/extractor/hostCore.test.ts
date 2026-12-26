@@ -445,6 +445,61 @@ test('worker重启: 进行中的调用失败，旧worker迟到的消息被丢弃
   }
 })
 
+test('worker重启: 重启前进行中的http请求迟到的归还，不占新worker的名额也不交给排队的请求', async () => {
+  const script = searchOnly(`
+    await ctx.http.get(ctx.settings.baseUrl + '/' + args.keyword)
+    return { comics: [] }
+  `)
+  // 由测试决定何时返回的代发: 每个请求挂起，等测试放行
+  const held: Array<{ keyword: string; release: () => void }> = []
+  const bridge: HttpBridge = (_sourceId, request) =>
+    new Promise((resolve) => {
+      held.push({
+        keyword: new URL(request.url).pathname.slice(1),
+        release: () =>
+          resolve({ ok: true, response: { status: 200, headers: {}, url: request.url, responseType: 'text', data: '', isJson: false } }),
+      })
+    })
+  const { host, workers, input } = createHarness(script, { baseUrl: 'http://x' }, undefined, bridge)
+  /** 等到代发收到第`count`个请求 */
+  const untilHeld = async (count: number) => {
+    for (let i = 0; i < 200 && held.length < count; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 5))
+    }
+    assert.equal(held.length, count)
+  }
+  const release = (keywords: string[]) => {
+    for (const item of held.filter((item) => keywords.includes(item.keyword))) {
+      item.release()
+    }
+  }
+
+  // 旧worker: 名额占满，还有一个请求在排队
+  const oldNames = Array.from({ length: MAX_HTTP_CONCURRENCY }, (_, i) => `old${i}`)
+  const oldInvokes = [...oldNames, 'old-queued'].map((keyword) => host.search(input(), keyword, 1))
+  await untilHeld(MAX_HTTP_CONCURRENCY)
+  workers[0].onerror?.({ message: '脚本占用内存过多' } as ErrorEvent)
+  assert.ok((await Promise.all(oldInvokes)).every((outcome) => !outcome.ok))
+
+  // 新worker: 名额同样占满，也有一个在排队(重启前占的名额必须已经清掉)
+  const newNames = Array.from({ length: MAX_HTTP_CONCURRENCY }, (_, i) => `new${i}`)
+  const newInvokes = [...newNames, 'new-queued'].map((keyword) => host.search(input(), keyword, 1))
+  await untilHeld(MAX_HTTP_CONCURRENCY * 2)
+
+  // 旧worker那批请求这时才结束: 迟到的归还不能让新worker里排队的请求插进来
+  release(oldNames)
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  assert.equal(held.length, MAX_HTTP_CONCURRENCY * 2)
+
+  // 新worker自己的请求结束时，排队的请求照常拿到名额
+  release([newNames[0]])
+  await untilHeld(MAX_HTTP_CONCURRENCY * 2 + 1)
+  release([...newNames, 'new-queued'])
+  for (const outcome of await Promise.all(newInvokes)) {
+    assert.equal(outcome.ok, true, outcome.ok ? '' : outcome.error)
+  }
+})
+
 function statsByUrlCount(urlPart: string) {
   return bridgeStats().seenRequests.filter((request) => request.url.includes(urlPart)).length
 }

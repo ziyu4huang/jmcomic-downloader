@@ -2,8 +2,7 @@
 import { commands, events } from '../../../bindings.ts'
 import { computed, defineComponent, nextTick, onMounted, onUnmounted, PropType, ref, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { hintKey, isCoarsePointer } from '../../../pointer.ts'
-import { DropdownOption, NDropdown, NIcon, NProgress } from 'naive-ui'
+import { DropdownOption, NButton, NDropdown, NEmpty, NIcon, NProgress } from 'naive-ui'
 import { PhChecks, PhCircleNotch, PhFolderOpen, PhTrash } from '@phosphor-icons/vue'
 import { PartialSelectionOptions, SelectionArea, SelectionEvent } from '@viselect/vue'
 import { useStore } from '../../../store.ts'
@@ -241,6 +240,23 @@ function unselectAll({ event, selection }: SelectionEvent) {
   }
 }
 
+/** 已经结束/失败的导出记录(进行中的不能选) */
+const selectableCount = computed(() => [...progresses.value.values()].filter((p) => p.state !== 'Processing').length)
+
+function selectAll() {
+  progresses.value.forEach((p, uuid) => {
+    if (p.state !== 'Processing') {
+      selectedIds.value.add(uuid)
+    }
+  })
+}
+
+/** 把勾选的记录从列表里移掉(只是清掉记录，不删已经导出的文件) */
+function deleteSelected() {
+  selectedIds.value.forEach((uuid) => progresses.value.delete(uuid))
+  selectedIds.value.clear()
+}
+
 function useDropdown() {
   const dropdownX = ref<number>(0)
   const dropdownY = ref<number>(0)
@@ -380,13 +396,25 @@ const ExportProgress = defineComponent({
 </script>
 
 <template>
-  <div class="h-full export-progresses-selection-container px-2" @contextmenu="showDropdown">
+  <div class="h-full export-progresses-selection-container px-2 flex flex-col" @contextmenu="showDropdown">
     <SelectionArea :options="selectionOptions" @move="updateSelectedIds" @start="unselectAll" />
-      <div class="flex flex-col">
-        <div class="flex">
-          <span class="ml-auto text-red" :class="{ 'animate-pulse': !isCoarsePointer() }">{{ t(hintKey('progresses.hintDrag')) }}</span>
-        </div>
-
+    <!-- 选择栏: 全选/清除/移除记录都是看得见的按钮(进行中的导出不能选) -->
+    <div class="pane-toolbar pane-toolbar--tight gap-1">
+      <span class="text-sm text-gray select-none truncate">{{ t('progresses.export.recordCount', { count: progresses.size }) }}</span>
+      <div class="ml-auto flex items-center gap-1">
+        <n-button size="tiny" secondary :disabled="selectableCount === 0" @click="selectAll">
+          {{ t('checkboxMenu.selectAll') }}
+        </n-button>
+        <n-button size="tiny" secondary :disabled="selectedIds.size === 0" @click="selectedIds.clear()">
+          {{ t('checkboxMenu.uncheckAll') }}
+        </n-button>
+        <n-button size="tiny" type="error" secondary :disabled="selectedIds.size === 0" @click="deleteSelected">
+          {{ t('progresses.export.removeRecords', { count: selectedIds.size }) }}
+        </n-button>
+      </div>
+    </div>
+    <div class="flex flex-col flex-1 min-h-0 overflow-auto py-2">
+      <n-empty v-if="progresses.size === 0" class="mt-6" :description="t('progresses.export.empty')" />
       <ExportProgress v-for="[uuid, p] in progresses" :key="uuid" :p="p" :uuid="uuid" />
     </div>
 

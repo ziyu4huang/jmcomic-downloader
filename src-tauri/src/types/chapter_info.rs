@@ -41,6 +41,53 @@ impl ChapterInfo {
             .unwrap_or_else(|| self.chapter_id.to_string())
     }
 
+    /// 在磁盘上已有的章节元数据基础上只改指定的字段(还没有旧文件时按本对象写一份完整的)。
+    /// 下载完成/导出成功时只是翻一两个标记，不能拿内存里的旧快照整份覆盖——
+    /// 旧快照可能缺`expectedImgCount`、或带着过期的导出标记，覆盖后「检查完整性」就少了基准
+    pub fn update_chapter_metadata<F>(&self, update: F) -> eyre::Result<()>
+    where
+        F: FnOnce(&mut serde_json::Map<String, serde_json::Value>),
+    {
+        let chapter_download_dir = self
+            .chapter_download_dir
+            .as_ref()
+            .ok_or_eyre("`chapter_download_dir`字段为`None`")?;
+        let metadata_path = chapter_download_dir.join("章节元数据.json");
+
+        std::fs::create_dir_all(chapter_download_dir)
+            .wrap_err(format!("创建目录`{}`失败", chapter_download_dir.display()))?;
+
+        // 本次对象里与磁盘无关的字段(下载状态、目录)不写进元数据
+        let mut stripped = self.clone();
+        stripped.is_downloaded = None;
+        stripped.chapter_download_dir = None;
+        let fresh = serde_json::to_value(&stripped)
+            .wrap_err("将ChapterInfo序列化为json失败")?
+            .as_object()
+            .cloned()
+            .unwrap_or_default();
+
+        // 旧文件读不出来或不是JSON对象(损坏/手工改坏)时，用本次的对象重新写一份
+        let existing = std::fs::read_to_string(&metadata_path)
+            .ok()
+            .and_then(|content| serde_json::from_str::<serde_json::Value>(&content).ok())
+            .and_then(|value| value.as_object().cloned());
+        let mut merged = existing.unwrap_or_default();
+        // 旧文件里没有的字段(新版本新增的)按本次的对象补上，已有的字段以磁盘为准
+        for (key, value) in fresh {
+            merged.entry(key).or_insert(value);
+        }
+
+        update(&mut merged);
+
+        let chapter_json = serde_json::to_string_pretty(&serde_json::Value::Object(merged))
+            .wrap_err("将ChapterInfo序列化为json失败")?;
+        crate::utils::write_atomic(&metadata_path, chapter_json.as_bytes())
+            .wrap_err(format!("写入文件`{}`失败", metadata_path.display()))?;
+
+        Ok(())
+    }
+
     #[instrument(
         level = "error",
         skip_all,
@@ -96,7 +143,8 @@ impl ChapterInfo {
         let chapter_json = serde_json::to_string_pretty(&chapter_info)
             .wrap_err("将ChapterInfo序列化为json失败")?;
 
-        std::fs::write(&metadata_path, chapter_json)
+        // 原子写: 写到一半被杀时不能留下半截文件(它会让这本漫画从库存里消失)
+        crate::utils::write_atomic(&metadata_path, chapter_json.as_bytes())
             .wrap_err(format!("写入文件`{}`失败", metadata_path.display()))?;
 
         Ok(())

@@ -87,14 +87,24 @@ pub fn remove_comic_artifacts(
         remove_dir_ignoring_missing(comic_dir)
             .wrap_err(format!("删除漫画下载目录`{}`失败", comic_dir.display()))?;
         // 导出目录与下载目录的相对结构一致，删除同名的导出目录
-        let export_comic_dir = comic_dir
-            .strip_prefix(download_dir)
-            .map(|relative| export_dir.join(relative))
-            .wrap_err(format!(
-                "无法从路径`{}`中移除前缀`{}`",
-                comic_dir.display(),
-                download_dir.display()
-            ))?;
+        let relative = comic_dir.strip_prefix(download_dir).wrap_err(format!(
+            "无法从路径`{}`中移除前缀`{}`",
+            comic_dir.display(),
+            download_dir.display()
+        ))?;
+        // 漫画目录就是下载目录本身时(把下载目录指到了某本漫画的文件夹里)相对路径是空的，
+        // 拼出来就是整个导出目录——绝不能删
+        if relative.as_os_str().is_empty() {
+            let err_title = "删除漫画导出目录失败";
+            let message = format!(
+                "漫画目录`{}`就是下载目录本身，没有对应的导出子目录，已跳过导出目录的清理",
+                comic_dir.display()
+            );
+            tracing::warn!(err_title, message);
+            removed += 1;
+            continue;
+        }
+        let export_comic_dir = export_dir.join(relative);
         remove_dir_ignoring_missing(&export_comic_dir)
             .wrap_err(format!("删除漫画导出目录`{}`失败", export_comic_dir.display()))?;
         removed += 1;
@@ -214,7 +224,7 @@ mod tests {
         let comic_dir = make_comic(&download_dir, &export_dir, "测试漫画A", 1001, &[11]);
         let other_dir = make_comic(&download_dir, &export_dir, "测试漫画B", 1002, &[21]);
 
-        let removed = remove_comic_artifacts(&download_dir, &export_dir, &[comic_dir.clone()]).expect("删除失败");
+        let removed = remove_comic_artifacts(&download_dir, &export_dir, std::slice::from_ref(&comic_dir)).expect("删除失败");
         assert_eq!(removed, 1);
         assert!(!comic_dir.exists(), "漫画下载目录应被删除");
         assert!(!export_dir.join("测试漫画A").exists(), "漫画导出目录应被删除");

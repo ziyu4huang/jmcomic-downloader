@@ -10,12 +10,14 @@ use reqwest::StatusCode;
 
 use crate::guard::{classify::parse_retry_after, GateError, Lane, SourceGuard};
 
+/// 单张图片的大小上限: 站点出错时返回大文件、或恶意来源塞超大正文，会把内存吃光
+/// (图片并发是20，一张张大正文同时进内存就是几GB；release是panic=abort，OOM直接退出)
+const MAX_IMAGE_BYTES: usize = 100 * 1024 * 1024;
+
 /// 图片下载的失败信息(`kind`为`None`表示被guard冷却挡住，还没发出去; `retry_at`仅在冷却时有值)
 #[derive(Debug)]
 pub struct FetchError {
     pub kind: Option<crate::guard::classify::ErrorKind>,
-    pub status: Option<u16>,
-    pub retry_after: Option<Duration>,
     pub retry_at: Option<std::time::Instant>,
     pub message: String,
 }
@@ -32,8 +34,6 @@ impl FetchError {
     fn from_site(error: crate::guard::classify::SiteError) -> Self {
         Self {
             kind: Some(error.kind),
-            status: error.status,
-            retry_after: error.retry_after,
             retry_at: None,
             message: error.message,
         }
@@ -42,8 +42,6 @@ impl FetchError {
     fn cooling(retry_at: std::time::Instant) -> Self {
         Self {
             kind: None,
-            status: None,
-            retry_after: None,
             retry_at: Some(retry_at),
             message: GateError::CoolingDown { retry_at }.user_message(),
         }
@@ -88,6 +86,7 @@ where
         }
     };
 
+    let mut http_resp = http_resp;
     let status = http_resp.status();
     if status != StatusCode::OK {
         let (cf_mitigated, retry_after) = classify_headers(&http_resp);
@@ -97,7 +96,7 @@ where
         return Err(FetchError::from_site(site_error));
     }
 
-    let mut image_data = match http_resp.bytes().await {
+    let mut image_data = match read_body_capped(&mut http_resp).await {
         Ok(bytes) => bytes,
         Err(err) => {
             let site_error = crate::guard::classify::SiteError::network(format!("读取图片`{url}`失败: {err}"));
@@ -116,8 +115,8 @@ where
         let separator = if url.contains('?') { '&' } else { '?' };
         let retry_url = format!("{url}{separator}ts={ts}");
         match send(retry_url).await {
-            Ok(retry_resp) if retry_resp.status() == StatusCode::OK => {
-                if let Ok(bytes) = retry_resp.bytes().await {
+            Ok(mut retry_resp) if retry_resp.status() == StatusCode::OK => {
+                if let Ok(bytes) = read_body_capped(&mut retry_resp).await {
                     if !bytes.is_empty() {
                         image_data = bytes;
                     }
@@ -140,4 +139,27 @@ where
 
     token.succeed();
     Ok((image_data, format))
+}
+
+/// 分块读取响应正文并限制总大小(先看`Content-Length`，再按实际读到的累计字节数卡上限)
+pub(crate) async fn read_body_capped(http_resp: &mut reqwest::Response) -> Result<Bytes, String> {
+    let too_large = |size: usize| {
+        format!(
+            "图片太大({size}字节)，超过{}MB上限",
+            MAX_IMAGE_BYTES / 1024 / 1024
+        )
+    };
+    if let Some(content_length) = http_resp.content_length() {
+        if content_length as usize > MAX_IMAGE_BYTES {
+            return Err(too_large(content_length as usize));
+        }
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = http_resp.chunk().await.map_err(|err| err.to_string())? {
+        if body.len() + chunk.len() > MAX_IMAGE_BYTES {
+            return Err(too_large(body.len() + chunk.len()));
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(Bytes::from(body))
 }

@@ -13,9 +13,16 @@ const message = useMessage()
 const proxyHost = ref<string>(store.config?.proxyHost ?? '')
 const customApiDomain = ref<string>(store.config?.customApiDomain ?? '')
 
-watch([() => store.config?.apiDomainMode, () => store.config?.customApiDomain], () => {
-  message.warning(t('settings.download.intervalWarning'))
-})
+// 换线路后JM的登录态可能失效，提示一下(只在用户真的切换线路时提示一次；
+// 这个提示以前下载设置页也有一份，换一次线弹两次)
+watch(
+  () => store.config?.apiDomainMode,
+  (mode, oldMode) => {
+    if (mode !== undefined && oldMode !== undefined && mode !== oldMode) {
+      message.warning(t('settings.download.intervalWarning'))
+    }
+  },
+)
 </script>
 
 <template>

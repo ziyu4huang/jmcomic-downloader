@@ -40,7 +40,7 @@ const renderLabel = (option: { label?: string }) =>
 
 <template>
   <n-select
-    class="w-40%"
+    class="w-44 flex-shrink-0"
     :value="sourceStore.browseSourceId"
     :options="options"
     :placeholder="t('sourcePicker.placeholder')"

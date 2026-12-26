@@ -24,24 +24,44 @@ interface PdfDoc {
   rendered: Map<number, PdfPageView>
   /** 渲染中的页码，避免同一页并发渲染 */
   rendering: Map<number, Promise<PdfPageView>>
+  /** 会话关闭后为false: 还在途中的渲染结果不再入缓存 */
+  alive: boolean
 }
 
-const docs = new Map<string, PdfDoc>()
+/** 会话token -> 文档(可能是还在解析中的promise)。先登记再去解析，关闭会话时才能等到在途的文档并销毁它 */
+const docs = new Map<string, Promise<PdfDoc>>()
 
 /** 每个会话最多缓存多少页的blob(翻页会复用，LRU由Map插入顺序近似) */
 const MAX_RENDERED_PER_DOC = 24
 
+/** 缓存满时被挤掉的页面会通知到这里(store里记着的blob URL要跟着删，否则拿着已作废的URL去显示) */
+const evictListeners = new Set<(pageIndex: number) => void>()
+
+export function onPdfPageEvicted(listener: (pageIndex: number) => void): () => void {
+  evictListeners.add(listener)
+  return () => evictListeners.delete(listener)
+}
+
 /** 获取会话的PDF文档，还没加载过就取整档并交给pdf.js解析 */
-async function getDoc(token: string, fileUrl: string): Promise<PdfDoc> {
-  const existing = docs.get(token)
-  if (existing !== undefined) {
-    return existing
+function getDoc(token: string, fileUrl: string): Promise<PdfDoc> {
+  let pending = docs.get(token)
+  if (pending === undefined) {
+    pending = loadDoc(token, fileUrl)
+    docs.set(token, pending)
+    // 解析失败(文件损坏等)不留占位，关掉重开时可以重新尝试
+    void pending.catch(() => {
+      if (docs.get(token) === pending) {
+        docs.delete(token)
+      }
+    })
   }
+  return pending
+}
+
+async function loadDoc(token: string, fileUrl: string): Promise<PdfDoc> {
   const data = await loadPdfBytes(token, fileUrl)
   const doc = await pdfjs.getDocument({ data, isEvalSupported: false }).promise
-  const entry: PdfDoc = { doc, rendered: new Map(), rendering: new Map() }
-  docs.set(token, entry)
-  return entry
+  return { doc, rendered: new Map(), rendering: new Map(), alive: true }
 }
 
 /** 取PDF整档字节：先试协议fetch，被webview拒绝时走IPC命令(base64)兜底 */
@@ -116,6 +136,10 @@ async function renderPage(entry: PdfDoc, pageIndex: number): Promise<PdfPageView
   if (blob === null) {
     throw new Error(`第${pageIndex + 1}页转图片失败`)
   }
+  if (!entry.alive) {
+    // 渲染期间会话被关了: 这页没人要了，不创建blob
+    throw new Error('阅读器会话已关闭')
+  }
   const view: PdfPageView = {
     url: URL.createObjectURL(blob),
     dim: { width: viewport1.width, height: viewport1.height },
@@ -130,22 +154,33 @@ async function renderPage(entry: PdfDoc, pageIndex: number): Promise<PdfPageView
     const stale = entry.rendered.get(oldest.value)
     if (stale !== undefined) {
       URL.revokeObjectURL(stale.url)
+      for (const listener of evictListeners) {
+        listener(oldest.value)
+      }
     }
     entry.rendered.delete(oldest.value)
   }
   return view
 }
 
-/** 会话关闭时销毁PDF文档与全部blob URL */
+/** 会话关闭时销毁PDF文档与全部blob URL(文档还在解析中就等它解析完再销毁) */
 export function disposePdf(token: string): void {
-  const entry = docs.get(token)
-  if (entry === undefined) {
+  const pending = docs.get(token)
+  if (pending === undefined) {
     return
   }
   docs.delete(token)
-  for (const view of entry.rendered.values()) {
-    URL.revokeObjectURL(view.url)
-  }
-  entry.rendered.clear()
-  void entry.doc.destroy()
+  void pending.then(
+    (entry) => {
+      entry.alive = false
+      for (const view of entry.rendered.values()) {
+        URL.revokeObjectURL(view.url)
+      }
+      entry.rendered.clear()
+      void entry.doc.destroy()
+    },
+    () => {
+      // 文档本来就解析失败，没有东西要回收
+    },
+  )
 }

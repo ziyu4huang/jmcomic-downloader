@@ -4,9 +4,9 @@ import { useI18n } from 'vue-i18n'
 import { NCard, NSpin, useMessage } from 'naive-ui'
 import { PhStar } from '@phosphor-icons/vue'
 import { NIcon } from 'naive-ui'
-import IconButton from '../../../components/IconButton.vue'
-import { useSourceStore } from '../../../source/sourceStore.ts'
-import type { Source, SourceComicSummary } from '../../../source/types.ts'
+import IconButton from '../../components/IconButton.vue'
+import { useSourceStore } from '../../source/sourceStore.ts'
+import type { Source, SourceComicSummary } from '../../source/types.ts'
 
 const { t } = useI18n()
 

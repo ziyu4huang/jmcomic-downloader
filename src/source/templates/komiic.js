@@ -271,12 +271,30 @@ function graphql(query, operationName, variables) {
   return { query: query.replace(/\s+/g, ' ').trim(), operationName, variables }
 }
 
-/** 有账号时登录拿会话cookie(图片配额比匿名高得多)；失败只警告不阻断，退回匿名配额继续 */
+/** 登录会话的默认有效期(接口的cookie不带过期时间时按它算) */
+const SESSION_TTL_MS = 12 * 60 * 60 * 1000
+/** 登录失败后隔这么久才再试，免得每解析一章都白打一次登录接口 */
+const LOGIN_RETRY_INTERVAL_MS = 10 * 60 * 1000
+
+/** 有账号时登录拿会话cookie(图片配额比匿名高得多)；失败只警告不阻断，退回匿名配额继续。
+ * 会话缓存在`ctx.state`里: 每解析一章都要带cookie，不能每章都登录一次(整本下载=几百次登录，站点会当异常登录处理) */
 async function loginCookie(ctx) {
   const email = String(ctx.settings.email || '').trim()
   const password = String(ctx.settings.password || '')
   if (!email || !password) {
     return ''
+  }
+  const session = ctx.state.loginSession
+  const forThisAccount = session?.forAccount === email
+  if (forThisAccount && typeof session?.cookie === 'string' && session.cookie !== '' && Date.now() < (session.expiresAt ?? 0)) {
+    return session.cookie
+  }
+  // 刚刚登录失败过: 这段时间直接用匿名配额，不反复登录
+  if (forThisAccount && Date.now() < (session?.retryAt ?? 0)) {
+    return ''
+  }
+  const saveSession = (next) => {
+    ctx.state.loginSession = { forAccount: email, ...next }
   }
   try {
     const resp = await ctx.http.post(`https://${domain(ctx.settings.domain)}/api/login`, {
@@ -291,6 +309,7 @@ async function loginCookie(ctx) {
     })
     if (resp.status !== 200) {
       ctx.log(`Komiic: 登录失败(状态码${resp.status})，继续用匿名配额: ${String(resp.text()).slice(0, 120)}`)
+      saveSession({ cookie: '', expiresAt: 0, retryAt: Date.now() + LOGIN_RETRY_INTERVAL_MS })
       return ''
     }
     // 宿主把多条Set-Cookie用换行合并在一起；cookie header里多条用"; "连接，去掉各条的属性部分
@@ -302,12 +321,27 @@ async function loginCookie(ctx) {
       .join('; ')
     if (!cookie) {
       ctx.log('Komiic: 登录响应没有返回cookie，继续用匿名配额')
+      saveSession({ cookie: '', expiresAt: 0, retryAt: Date.now() + LOGIN_RETRY_INTERVAL_MS })
       return ''
     }
-    ctx.log('Komiic: 登录成功，本次下载将使用账号配额')
+    // cookie带了Max-Age/Expires就用它(提前一分钟作废)，没带按默认有效期
+    let expiresAt = Date.now() + SESSION_TTL_MS
+    const maxAge = /max-age=(\d+)/i.exec(setCookies)?.[1]
+    if (maxAge !== undefined) {
+      expiresAt = Date.now() + Number(maxAge) * 1000 - 60 * 1000
+    } else {
+      const expires = /expires=([^;\n]+)/i.exec(setCookies)?.[1]
+      const parsed = expires === undefined ? Number.NaN : Date.parse(expires.trim())
+      if (!Number.isNaN(parsed)) {
+        expiresAt = parsed - 60 * 1000
+      }
+    }
+    saveSession({ cookie, expiresAt, retryAt: 0 })
+    ctx.log('Komiic: 登录成功，之后的图片请求都使用账号配额')
     return cookie
   } catch (error) {
     ctx.log(`Komiic: 登录异常，继续用匿名配额: ${String(error.message || error).slice(0, 120)}`)
+    saveSession({ cookie: '', expiresAt: 0, retryAt: Date.now() + LOGIN_RETRY_INTERVAL_MS })
     return ''
   }
 }

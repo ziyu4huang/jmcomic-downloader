@@ -44,8 +44,26 @@ export const useStore = defineStore('store', () => {
   const downloadSpeed = ref<string>('')
   // 触屏窄屏时底部进度区可折叠成单行摘要(记住用户的选择)
   const progressesCollapsed = ref<boolean>(loadProgressesCollapsed())
+  /** 章节详情是从哪个分页打开的(返回按钮回到那里) */
+  const pickedFromTab = ref<CurrentTabName>('search')
+  // 登录对话框的开关(收藏夹未登录的空状态也要能打开它，所以放在store里)
+  const loginDialogShowing = ref<boolean>(false)
   // 界面整体缩放(CSS zoom)，e-ink大屏上放大字号与控件用(记住用户的选择)
   const uiScale = ref<number>(loadUiScale())
+
+  /** 打开一本漫画的章节详情，并记住是从哪个分页进来的 */
+  function openChapterDetail(comic: Comic) {
+    if (currentTabName.value !== 'chapter') {
+      pickedFromTab.value = currentTabName.value
+    }
+    pickedComic.value = comic
+    currentTabName.value = 'chapter'
+  }
+
+  /** 章节详情的返回按钮: 回到打开它之前的分页 */
+  function backFromChapter() {
+    currentTabName.value = pickedFromTab.value
+  }
 
   watch(progressesCollapsed, () => {
     try {
@@ -83,5 +101,9 @@ export const useStore = defineStore('store', () => {
     downloadSpeed,
     progressesCollapsed,
     uiScale,
+    pickedFromTab,
+    loginDialogShowing,
+    openChapterDetail,
+    backFromChapter,
   }
 })

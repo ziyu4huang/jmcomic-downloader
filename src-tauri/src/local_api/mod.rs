@@ -74,6 +74,12 @@ impl PendingUiRequests {
         )
     }
 
+    /// 请求没能等到回应(超时、事件发送失败)时调用，把它从表里移除。
+    /// 不移除的话，前端一直不回应时这张表会无限增长
+    pub fn cancel(&self, request_id: i64) {
+        self.senders.lock().remove(&request_id);
+    }
+
     /// 前端回传结果时调用，返回`false`表示请求已不存在(超时或从未创建)
     pub fn resolve(&self, request_id: i64, payload: serde_json::Value) -> bool {
         self.senders
@@ -88,8 +94,19 @@ impl PendingUiRequests {
 pub struct LocalApiHandle {
     /// 实际监听的端口，绑定成功后由服务器任务回填；`None`表示还没绑定成功
     port: Arc<Mutex<Option<u16>>>,
+    /// 这一代服务器的编号: 服务器任务退出时用它确认「登记的还是不是我」，才清状态
+    generation: u64,
     shutdown_tx: mpsc::Sender<()>,
 }
+
+/// 本地API重启的串行锁: 保存配置与本机API都能触发重启，两份重启任务同时跑会起出两个服务器
+/// (只有一个被登记，另一个停不掉还占着端口)。managed state
+#[derive(Default)]
+pub struct ApiRestartLock(pub tokio::sync::Mutex<()>);
+
+/// 最近一次实际生效的(开关, 端口): 没变就不重复重启
+static LAST_APPLIED: Mutex<Option<(bool, u16)>> = Mutex::new(None);
+static SERVER_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// axum的State：服务器任务构建一次，所有handler共享
 #[derive(Clone)]
@@ -125,15 +142,18 @@ pub fn status(app: &AppHandle) -> AgentApiStatus {
 }
 
 /// app启动时调用：读出/生成令牌，并按当前配置启动本地API
-pub fn startup(app: &AppHandle) -> eyre::Result<()> {
-    load_or_create_token(app).wrap_err("初始化本地API令牌失败")?;
+pub fn startup(app: &AppHandle) {
+    if let Err(err) = load_or_create_token(app).wrap_err("初始化本地API令牌失败") {
+        // 令牌建不出来就不启动服务器，但不能因此让整个app起不来(本机API只是附属功能)
+        tracing::error!(err_title = "本地API未启动", message = err.to_message());
+        return;
+    }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         if let Err(err) = apply_config_inner(&app).await {
             tracing::error!(err_title = "启动本地API失败", message = err.to_message());
         }
     });
-    Ok(())
 }
 
 /// 按当前配置启动/重启/停用本地API(在后台任务里执行，让触发重启的HTTP响应先送达)
@@ -142,6 +162,9 @@ pub fn apply_config(app: &AppHandle) {
     tauri::async_runtime::spawn(async move {
         // 稍等片刻，让触发这次重启的HTTP响应先送达客户端
         tokio::time::sleep(Duration::from_millis(300)).await;
+        // 一次只让一份重启跑: 并发的两份会各起一个服务器
+        let lock = app.state::<ApiRestartLock>();
+        let _guard = lock.0.lock().await;
         if let Err(err) = apply_config_inner(&app).await {
             tracing::error!(err_title = "重启本地API失败", message = err.to_message());
         }
@@ -154,12 +177,19 @@ async fn apply_config_inner(app: &AppHandle) -> eyre::Result<()> {
         let config = config_state.read();
         (config.enable_local_api, config.local_api_port)
     };
-    // 先优雅停掉旧的(正在处理的请求会处理完)，停用就直接返回
     let handle_state = app.state::<RwLock<Option<LocalApiHandle>>>();
+    // 开关与端口都没变(且运行状态和它一致)就不折腾: 保存配置与本机API端点都会触发重启
+    if *LAST_APPLIED.lock() == Some((enabled, configured_port))
+        && handle_state.read().is_some() == enabled
+    {
+        return Ok(());
+    }
+    // 先优雅停掉旧的(正在处理的请求会处理完)，停用就直接返回
     let old = handle_state.write().take();
     if let Some(handle) = old {
         let _ = handle.shutdown_tx.send(()).await;
     }
+    *LAST_APPLIED.lock() = Some((enabled, configured_port));
     if !enabled {
         tracing::info!("本地API已停用");
         return Ok(());
@@ -170,6 +200,7 @@ async fn apply_config_inner(app: &AppHandle) -> eyre::Result<()> {
     let (shutdown_tx, shutdown_rx) = mpsc::channel(1);
     let handle = LocalApiHandle {
         port: Arc::new(Mutex::new(None)),
+        generation: SERVER_GENERATION.fetch_add(1, Ordering::Relaxed) + 1,
         shutdown_tx,
     };
     // 登记新句柄，之后`status`就能看到运行中状态
@@ -194,15 +225,29 @@ async fn run_server(
     mut shutdown_rx: mpsc::Receiver<()>,
     port_file: PathBuf,
 ) -> eyre::Result<()> {
-    let listener = bind_listener(configured_port).await?;
-    let actual_port = listener.local_addr()?.port();
+    // 绑定或写端口文件失败: 清掉登记的句柄并忘掉「已生效」的配置，设置页不会误报运行中，
+    // 之后的重启触发(或下次保存配置)还能再试
+    let setup = async {
+        let listener = bind_listener(configured_port).await?;
+        let actual_port = listener.local_addr()?.port();
+        std::fs::write(&port_file, actual_port.to_string())
+            .wrap_err(format!("写入端口文件`{}`失败", port_file.display()))?;
+        Ok::<_, eyre::Report>((listener, actual_port))
+    }
+    .await;
+    let (listener, actual_port) = match setup {
+        Ok(setup) => setup,
+        Err(err) => {
+            clear_server_registration(&app, handle.generation);
+            *LAST_APPLIED.lock() = None;
+            return Err(err);
+        }
+    };
     *handle.port.lock() = Some(actual_port);
-    std::fs::write(&port_file, actual_port.to_string())
-        .wrap_err(format!("写入端口文件`{}`失败", port_file.display()))?;
 
     let token_path = Arc::new(token_path(&app)?);
     let ctx = ApiContext {
-        app,
+        app: app.clone(),
         token,
         port: actual_port,
         token_path,
@@ -219,9 +264,29 @@ async fn run_server(
     {
         return Err(eyre::Report::from(err).wrap_err("本地API服务器运行出错"));
     }
-    let _ = std::fs::remove_file(&port_file);
+    // 只删掉自己写的那份端口文件: 停机期间新一代服务器可能已经写入了新端口，不能一并删掉
+    let is_own_port_file = std::fs::read_to_string(&port_file)
+        .is_ok_and(|content| content.trim() == actual_port.to_string());
+    if is_own_port_file {
+        let _ = std::fs::remove_file(&port_file);
+    }
+    // 这一代服务器退出了: 登记的还是自己的话就清掉，别让设置页继续显示「运行中」
+    clear_server_registration(&app, handle.generation);
     tracing::info!("本地API已停止");
     Ok(())
+}
+
+/// 第`generation`代服务器退出了: 登记的句柄还是它的话就清掉(新一代已经接管时不动)
+fn clear_server_registration(app: &AppHandle, generation: u64) {
+    let handle_state = app.state::<RwLock<Option<LocalApiHandle>>>();
+    let mut handle_state = handle_state.write();
+    if handle_state
+        .as_ref()
+        .is_some_and(|current| current.generation == generation)
+    {
+        *handle_state = None;
+        *LAST_APPLIED.lock() = None;
+    }
 }
 
 /// 绑定`127.0.0.1`，端口被占用时向后顺延最多10个

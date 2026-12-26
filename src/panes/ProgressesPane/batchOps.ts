@@ -7,8 +7,10 @@
 import { commands } from '../../bindings.ts'
 import type { ProgressData } from '../../types.ts'
 
-function countDone(results: Array<{ status: 'ok' | 'error' }>): number {
-  return results.filter((result) => result.status === 'ok').length
+/** 逐个下发指令并数成功数(单个指令抛异常不影响其它指令的结果统计) */
+async function runAll(jobs: Array<Promise<{ status: 'ok' | 'error' }>>): Promise<number> {
+  const settled = await Promise.allSettled(jobs)
+  return settled.filter((result) => result.status === 'fulfilled' && result.value.status === 'ok').length
 }
 
 /** 全部暂停(Pending/Downloading才算可暂停)，返回成功数 */
@@ -19,7 +21,7 @@ export async function pauseAllDownloadTasks(progresses: Map<number, ProgressData
       jobs.push(commands.pauseDownloadTask(chapterId))
     }
   }
-  return countDone(await Promise.all(jobs))
+  return runAll(jobs)
 }
 
 /** 全部恢复(Paused才算可恢复)，返回成功数 */
@@ -30,5 +32,5 @@ export async function resumeAllDownloadTasks(progresses: Map<number, ProgressDat
       jobs.push(commands.resumeDownloadTask(chapterId))
     }
   }
-  return countDone(await Promise.all(jobs))
+  return runAll(jobs)
 }

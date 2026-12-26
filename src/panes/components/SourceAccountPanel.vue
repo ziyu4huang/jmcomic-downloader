@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { commands } from '../../../bindings.ts'
-import type { JsonValue } from '../../../bindings.ts'
-import { mergeSettings } from '../../../source/types.ts'
-import { useSourceStore } from '../../../source/sourceStore.ts'
-import type { SettingOption, Source, SettingSchemaItem } from '../../../source/types.ts'
+import { commands } from '../../bindings.ts'
+import type { JsonValue } from '../../bindings.ts'
+import { mergeSettings } from '../../source/types.ts'
+import { useSourceStore } from '../../source/sourceStore.ts'
+import type { SettingOption, Source, SettingSchemaItem } from '../../source/types.ts'
 import { NButton, NForm, NFormItem, NInput, NInputNumber, NSelect, NSwitch, useMessage } from 'naive-ui'
 import type { SelectMixedOption } from 'naive-ui/es/select/src/interface'
 

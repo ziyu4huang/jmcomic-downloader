@@ -52,6 +52,8 @@ pub fn get_config(app: AppHandle) -> Config {
 #[allow(clippy::needless_pass_by_value)]
 #[instrument(level = "error", skip_all)]
 pub fn save_config(app: AppHandle, config: Config) -> CommandResult<()> {
+    // 配置文件可以手工改、本机API也能整体替换: 并发数等数值先收回可用范围(0会让下载永远排队)
+    let config = config.sanitized();
     let config_state = app.get_config();
     let jm_client = app.get_jm_client();
 
@@ -84,10 +86,11 @@ pub fn save_config(app: AppHandle, config: Config) -> CommandResult<()> {
 
     {
         let mut config_state = config_state.write();
-        *config_state = config;
-        config_state
+        // 先写盘再换内存: 写盘失败时内存里还是旧配置，不会出现内存与磁盘两边不一致
+        config
             .save(&app)
             .map_err(|err| CommandError::from("保存配置失败", err))?;
+        *config_state = config;
         tracing::debug!("保存配置成功");
     }
 
@@ -372,7 +375,9 @@ pub async fn download_all_favorites(app: AppHandle) -> CommandResult<()> {
         .total
         .parse::<i64>()
         .map_err(|err| CommandError::from("获取收藏夹失败", err))?;
-    let page_count = (total / count) + 1;
+    // 空收藏夹时count为0: 直接相除会panic(release是panic=abort，整个app会退出)
+    let per_page = count.max(1);
+    let page_count = (total + per_page - 1) / per_page;
     // 获取收藏夹剩余页
     let sem = Arc::new(Semaphore::new(5));
     let mut join_set = JoinSet::new();
@@ -389,9 +394,11 @@ pub async fn download_all_favorites(app: AppHandle) -> CommandResult<()> {
         join_set.spawn(get_favorite_task.in_current_span());
     }
     // 等待所有请求完成
-    while let Some(Ok(get_favorite_result)) = join_set.join_next().await {
-        // 如果有请求失败，直接返回错误
-        let page = get_favorite_result.map_err(|err| CommandError::from("获取收藏夹失败", err))?;
+    while let Some(joined) = join_set.join_next().await {
+        // 子任务panic(join Err)或请求失败都直接返回错误: 以前panic会被静默跳过，收藏夹只下载一部分
+        let page = joined
+            .map_err(|err| CommandError::from("获取收藏夹失败", err))?
+            .map_err(|err| CommandError::from("获取收藏夹失败", err))?;
         favorite_comics.extend(page.list);
     }
     // 至此，收藏夹已经全部获取完毕
@@ -928,7 +935,9 @@ pub fn cleanup_chapter_temp_dirs(app: AppHandle, mut comic: Comic) -> CommandRes
                         DownloadTaskState::Pending | DownloadTaskState::Downloading | DownloadTaskState::Paused
                     )
             })
-            .filter_map(|(_, task)| task.chapter_info.chapter_download_dir.clone())
+            // 活动任务的临时目录(`.下载中-*`)不能动: 以前拿的是最终目录路径来比对，
+            // 永远对不上，一点「清理」就会把正在下载的章节的半成品删掉
+            .filter_map(|(_, task)| task.chapter_info.get_temp_download_dir().ok())
             .collect()
     };
 
@@ -987,8 +996,26 @@ pub async fn delete_downloaded_comic(app: AppHandle, comic_id: i64) -> CommandRe
     // 确保删目录时不再有文件写入——只发通知就删目录的话，worker手里最后几张图
     // 还在落盘，目录被清空后又写入新文件，最后删顶层目录报`Directory not empty`
     let download_manager = app.get_download_manager();
+    let mut still_running = Vec::new();
     for chapter_id in &located.chapter_ids {
-        let _ = download_manager.delete_download_task_and_wait(*chapter_id).await;
+        // 没有这个任务时返回的错误忽略；任务还在但等不到退出(超时)必须记下来
+        if let Err(err) = download_manager.delete_download_task_and_wait(*chapter_id).await {
+            if !err.to_string().contains("未找到") {
+                still_running.push((*chapter_id, err.to_string()));
+            }
+        }
+    }
+    if !still_running.is_empty() {
+        let err = eyre!(
+            "有{}个章节的下载任务没能及时停止({})，为避免删除途中仍被写入新文件，本次不删除",
+            still_running.len(),
+            still_running
+                .iter()
+                .map(|(chapter_id, err)| format!("章节{chapter_id}: {err}"))
+                .collect::<Vec<_>>()
+                .join("；")
+        );
+        return Err(CommandError::from("删除漫画失败", err));
     }
     let removed = match crate::comic_delete::remove_comic_artifacts(&download_dir, &export_dir, &located.comic_dirs) {
         Ok(removed) => removed,
@@ -1106,11 +1133,17 @@ pub fn open_log_file(path: &str) -> CommandResult<Vec<LogMetadata>> {
             continue;
         }
 
-        let log = serde_json::from_str::<LogMetadata>(&line)
-            .wrap_err(format!("将日志文件的第`{line_num}`行解析为LogMetadata失败"))
-            .map_err(|err| CommandError::from("打开日志文件失败", err))?;
-
-        logs.push(log);
+        // 单行解析不了(崩溃时最后一行写了一半)只跳过这一行:
+        // 以前会让整个日志文件都打不开，恰恰是最需要看日志的时候
+        match serde_json::from_str::<LogMetadata>(&line) {
+            Ok(log) => logs.push(log),
+            Err(err) => {
+                tracing::warn!(
+                    err_title = "日志文件有一行无法解析，已跳过",
+                    message = format!("第{line_num}行: {err}")
+                );
+            }
+        }
     }
 
     Ok(logs)

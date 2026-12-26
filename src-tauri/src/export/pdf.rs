@@ -235,7 +235,10 @@ fn pdf_internal(
 
             // 更新章节导出状态
             chapter_info.is_pdf_exported = true;
-            chapter_info.save_chapter_metadata()?;
+            // 只翻这一个标记，磁盘上已有的图片总数等其他字段保持不变
+            chapter_info.update_chapter_metadata(|metadata| {
+                metadata.insert("isPdfExported".to_string(), true.into());
+            })?;
 
             // 更新创建pdf的进度
             chapter_with_pdf_path.lock().push((chapter_info, pdf_path));
@@ -279,7 +282,7 @@ fn merge_pdf_files(
     comic_export_dir: &Path,
     mut chapter_and_pdf_path_pairs: Vec<(ChapterInfo, PathBuf)>,
 ) -> eyre::Result<()> {
-    chapter_and_pdf_path_pairs.sort_by(|(a, _), (b, _)| a.order.cmp(&b.order));
+    chapter_and_pdf_path_pairs.sort_by_key(|(chapter, _)| chapter.order);
     let chapter_pdf_paths: Vec<PathBuf> = chapter_and_pdf_path_pairs
         .into_iter()
         .map(|(_, pdf_path)| pdf_path)
@@ -399,8 +402,11 @@ fn create_pdf(image_paths: Vec<PathBuf>, pdf_path: &Path) -> eyre::Result<()> {
 
     doc.compress();
 
-    doc.save(pdf_path)
+    // 先写`.part`再改名: 中途失败时不留下半截的pdf
+    let part_file = super::PartFile::new(pdf_path);
+    doc.save(part_file.part_path())
         .wrap_err(format!("保存`{}`失败", pdf_path.display()))?;
+    part_file.commit()?;
 
     Ok(())
 }
@@ -494,7 +500,10 @@ fn merge_pdf_file(chapter_pdf_paths: Vec<PathBuf>, pdf_path: &Path) -> eyre::Res
 
     doc.compress();
 
-    doc.save(pdf_path)
+    // 先写`.part`再改名: 中途失败时不留下半截的pdf
+    let part_file = super::PartFile::new(pdf_path);
+    doc.save(part_file.part_path())
         .wrap_err(format!("保存`{}`失败", pdf_path.display()))?;
+    part_file.commit()?;
     Ok(())
 }

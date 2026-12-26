@@ -23,8 +23,6 @@ pub enum ErrorKind {
     BadResponse,
     /// 图片404/410(章节里没有这张图，重试也没用)
     NotFound,
-    /// 本地错误(磁盘、元数据)，与站点无关
-    Local,
 }
 
 impl ErrorKind {
@@ -38,7 +36,6 @@ impl ErrorKind {
             ErrorKind::Network => "network",
             ErrorKind::BadResponse => "bad-response",
             ErrorKind::NotFound => "not-found",
-            ErrorKind::Local => "local",
         }
     }
 
@@ -52,8 +49,8 @@ impl ErrorKind {
             ErrorKind::ServerError => 5,
             ErrorKind::Network => 6,
             ErrorKind::BadResponse => 4,
-            // 这两类不计入统计，用不到阈值
-            ErrorKind::NotFound | ErrorKind::Local => u32::MAX,
+            // 这一类不计入统计，用不到阈值
+            ErrorKind::NotFound => u32::MAX,
         }
     }
 
@@ -71,7 +68,6 @@ impl ErrorKind {
 #[derive(Debug, Clone)]
 pub struct SiteError {
     pub kind: ErrorKind,
-    pub status: Option<u16>,
     pub retry_after: Option<Duration>,
     pub message: String,
     /// 是否计入熔断与降速的连续错误统计(登录失败、401这类用户侧问题不计，免得把JM冷却掉)
@@ -101,7 +97,6 @@ impl SiteError {
         if cf_mitigated || body_is_challenge(body) {
             return Self {
                 kind: ErrorKind::Challenge,
-                status: Some(status),
                 retry_after: None,
                 message: format!("站点返回Cloudflare挑战页，已把请求当机器人处理(状态码{status}): {snippet}"),
                 counts: true,
@@ -119,7 +114,6 @@ impl SiteError {
                 // 所以保持计数与熔断流程不变(半开探测遇402必须正常reopen，否则探测名额卡死)，只有文案更贴近真实原因
                 return Self {
                     kind: ErrorKind::RateLimited,
-                    status: Some(status),
                     retry_after: None,
                     message: format!(
                         "每日配额已用尽({status})，通常当天重置或登录账号后解除，将自动等待恢复: {snippet}"
@@ -131,7 +125,6 @@ impl SiteError {
                 // Cookie失效是用户侧问题，不是站点的反爬信号，不计入统计
                 return Self {
                     kind: ErrorKind::Blocked,
-                    status: Some(status),
                     retry_after: None,
                     message: format!("请求被拒绝({status})，Cookie无效或已过期: {snippet}"),
                     counts: false,
@@ -143,7 +136,6 @@ impl SiteError {
         };
         Self {
             kind,
-            status: Some(status),
             retry_after: if kind == ErrorKind::RateLimited { retry_after } else { None },
             message: format!("站点返回预料之外的状态码({status}): {snippet}"),
             counts: !matches!(kind, ErrorKind::NotFound) && !two_hundred,
@@ -153,7 +145,6 @@ impl SiteError {
     pub fn network(message: impl Into<String>) -> Self {
         Self {
             kind: ErrorKind::Network,
-            status: None,
             retry_after: None,
             message: message.into(),
             counts: true,
@@ -163,20 +154,9 @@ impl SiteError {
     pub fn bad_response(message: impl Into<String>) -> Self {
         Self {
             kind: ErrorKind::BadResponse,
-            status: None,
             retry_after: None,
             message: message.into(),
             counts: true,
-        }
-    }
-
-    pub fn local(message: impl Into<String>) -> Self {
-        Self {
-            kind: ErrorKind::Local,
-            status: None,
-            retry_after: None,
-            message: message.into(),
-            counts: false,
         }
     }
 
@@ -184,7 +164,6 @@ impl SiteError {
     pub fn domain_dead(body: &str) -> Self {
         Self {
             kind: ErrorKind::DomainDead,
-            status: Some(200),
             retry_after: None,
             message: format!("JM接口返回了非JSON内容，线路可能已下线: {}", body_snippet(body)),
             counts: true,
@@ -236,7 +215,6 @@ mod tests {
         assert!(!ErrorKind::ServerError.is_link_expired());
         assert!(!ErrorKind::Network.is_link_expired());
         assert!(!ErrorKind::DomainDead.is_link_expired());
-        assert!(!ErrorKind::Local.is_link_expired());
     }
 
     #[test]

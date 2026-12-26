@@ -16,7 +16,6 @@ import LogDialog from './dialogs/LogDialog.vue'
 import ComicDeleteConfirmDialog from './dialogs/ComicDeleteConfirmDialog.vue'
 import ReaderOverlay from './reader/ReaderOverlay.vue'
 import WeeklyPane from './panes/WeeklyPane.vue'
-import SourcePane from './panes/SourcePane/SourcePane.vue'
 import { runSelfTest } from './source/extractorHost.ts'
 import { useSourceStore } from './source/sourceStore.ts'
 import { setupAgentBridge } from './agent/agentBridge.ts'
@@ -31,7 +30,6 @@ const sourceStore = useSourceStore()
 
 const message = useMessage()
 
-const loginDialogShowing = ref<boolean>(false)
 const aboutDialogShowing = ref<boolean>(false)
 const logViewerShowing = ref<boolean>(false)
 
@@ -88,19 +86,32 @@ const tabLabel = (label: string) => () => (
   </button>
 )
 
+/**
+ * 配置改动后延迟一会儿再保存: 连续拖数值/切开关不必每一下都写盘。
+ * 保存成功不提示(改设置本来就是即时生效的事)，只有失败才提示；启动时载入配置的那一次不算改动
+ */
+const CONFIG_SAVE_DELAY_MS = 300
+let configLoaded = false
+let saveConfigTimer: number | undefined
 watch(
   () => store.config,
-  async () => {
+  () => {
     if (store.config === undefined) {
       return
     }
-
-    const result = await commands.saveConfig(store.config)
-    if (result.status === 'error') {
-      console.error(result.error)
+    if (!configLoaded) {
+      configLoaded = true
       return
     }
-    message.success(t('app.configSaved'))
+    const config = store.config
+    window.clearTimeout(saveConfigTimer)
+    saveConfigTimer = window.setTimeout(async () => {
+      const result = await commands.saveConfig(config)
+      if (result.status === 'error') {
+        console.error(result.error)
+        message.error(t('app.configSaveFailed'))
+      }
+    }, CONFIG_SAVE_DELAY_MS)
   },
   { deep: true },
 )
@@ -166,9 +177,6 @@ onMounted(async () => {
         display-directive="show">
         <DownloadedPane />
       </n-tab-pane>
-      <n-tab-pane class="h-full overflow-auto p-0!" name="source" :tab="tabLabel(t('tabs.source'))" display-directive="show">
-        <SourcePane />
-      </n-tab-pane>
       <n-tab-pane class="h-full overflow-auto p-0!" name="chapter" :tab="tabLabel(t('tabs.chapter'))" display-directive="show">
         <ChapterPane />
       </n-tab-pane>
@@ -213,7 +221,7 @@ onMounted(async () => {
         </n-button>
       </div>
       <div v-show="!compact" class="flex px-2 gap-1">
-        <n-button type="primary" @click="loginDialogShowing = true">
+        <n-button type="primary" @click="store.loginDialogShowing = true">
           <template #icon>
             <n-icon>
               <PhUser />
@@ -221,7 +229,7 @@ onMounted(async () => {
           </template>
           {{ t('app.login') }}
         </n-button>
-        <n-button @click="logViewerShowing = true">
+        <n-button secondary @click="logViewerShowing = true">
           <template #icon>
             <n-icon size="20">
               <PhClockCounterClockwise />
@@ -229,7 +237,7 @@ onMounted(async () => {
           </template>
           {{ t('app.log') }}
         </n-button>
-        <n-button @click="aboutDialogShowing = true">
+        <n-button secondary @click="aboutDialogShowing = true">
           <template #icon>
             <n-icon size="20">
               <PhInfo />
@@ -258,7 +266,7 @@ onMounted(async () => {
       </div>
       <ProgressesPane :collapsed="compact" />
     </div>
-    <LoginDialog v-model:showing="loginDialogShowing" />
+    <LoginDialog v-model:showing="store.loginDialogShowing" />
     <AboutDialog v-model:showing="aboutDialogShowing" />
     <LogDialog v-model:showing="logViewerShowing" />
     <ComicDeleteConfirmDialog v-model:showing="store.comicDeleteConfirmShowing" />

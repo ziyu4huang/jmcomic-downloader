@@ -40,19 +40,9 @@ pub async fn get_config(State(ctx): State<ApiContext>) -> Json<Config> {
 }
 
 pub async fn put_config(State(ctx): State<ApiContext>, Json(config): Json<Config>) -> Response {
-    let config_state = ctx.app.get_config();
-    let (old_enabled, old_port) = {
-        let config = config_state.read();
-        (config.enable_local_api, config.local_api_port)
-    };
-    let new_enabled = config.enable_local_api;
-    let new_port = config.local_api_port;
-    let response = to_response(commands::save_config(ctx.app.clone(), config));
-    // API的开关或端口变了，在后台任务里重启服务器(不影响本次响应)
-    if old_enabled != new_enabled || old_port != new_port {
-        crate::local_api::apply_config(&ctx.app);
-    }
-    response
+    // 开关或端口变了的重启由`save_config`自己调度，这里不再调一次
+    // (两份重启任务同时跑会起出两个服务器，只有一个被登记、另一个停不掉)
+    to_response(commands::save_config(ctx.app.clone(), config))
 }
 
 #[derive(Deserialize)]
@@ -102,7 +92,7 @@ pub async fn list_tasks(State(ctx): State<ApiContext>) -> Response {
         .read()
         .iter()
         .map(|(chapter_id, task)| {
-            let state = task.state_sender.borrow().clone();
+            let state = *task.state_sender.borrow();
             json!({
                 "chapterId": chapter_id,
                 "comicId": task.comic.id,
@@ -297,7 +287,9 @@ pub async fn ui_exec(State(ctx): State<ApiContext>, Json(body): Json<UiExecBody>
 /// 把UI请求转发给前端的agentBridge执行，等它用`agent_ui_response`命令回传结果(10秒超时)
 async fn exec_ui(ctx: ApiContext, action: String, args: Value) -> Response {
     let (request, receiver) = ctx.pending_ui.create(action, args);
+    let request_id = request.request_id;
     if let Err(err) = request.emit(&ctx.app) {
+        ctx.pending_ui.cancel(request_id);
         return error_response(StatusCode::INTERNAL_SERVER_ERROR, "发送UI请求失败", err.to_string());
     }
     match tokio::time::timeout(Duration::from_secs(10), receiver).await {
@@ -316,16 +308,19 @@ async fn exec_ui(ctx: ApiContext, action: String, args: Value) -> Response {
                 _ => Json(payload).into_response(),
             }
         }
-        Ok(Err(_dropped)) => error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "UI请求被取消",
-            "前端的回应通道已关闭",
-        ),
-        Err(_timeout) => error_response(
-            StatusCode::GATEWAY_TIMEOUT,
-            "前端执行UI请求超时",
-            "前端10秒内没有回应，界面可能还没就绪",
-        ),
+        Ok(Err(_dropped)) => {
+            ctx.pending_ui.cancel(request_id);
+            error_response(StatusCode::INTERNAL_SERVER_ERROR, "UI请求被取消", "前端的回应通道已关闭")
+        }
+        Err(_timeout) => {
+            // 超时的请求要从表里移除，否则前端一直不回应时表会无限增长
+            ctx.pending_ui.cancel(request_id);
+            error_response(
+                StatusCode::GATEWAY_TIMEOUT,
+                "前端执行UI请求超时",
+                "前端10秒内没有回应，界面可能还没就绪",
+            )
+        }
     }
 }
 

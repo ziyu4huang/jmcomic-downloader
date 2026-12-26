@@ -40,10 +40,18 @@ defineExtractor({
   ],
 
   async search(args, ctx) {
-    const data = await rawApi(
-      ctx,
-      `/search/index?source=0&size=20&keyword=${encodeURIComponent(args.keyword)}&page=${args.page}`,
-    )
+    let data
+    try {
+      data = await rawApi(
+        ctx,
+        `/search/index?source=0&size=20&keyword=${encodeURIComponent(args.keyword)}&page=${args.page}`,
+      )
+    } catch (error) {
+      // 站点的搜索接口会整站故障(2026-12实测所有线路都回errno=2「系统错误」)，
+      // 要说清楚不是关键词的问题，并指路还能用的清单浏览
+      const reason = String(error?.message || error).split('\n')[0]
+      throw new Error(`再漫画的搜索接口暂时不可用(${reason})。不是关键词的问题，可以改到「每周必看」用最近更新/分类清单浏览`)
+    }
     return {
       comics: (data.list ?? []).map(toSummary),
       hasMore: args.page * 20 < data.total,
@@ -260,17 +268,26 @@ async function ensureToken(ctx) {
     headers: { accept: 'application/json' },
     responseType: 'json',
   })
-  const token = resp.json()?.data?.userInfo?.token
+  const loginBody = resp.json()
+  const token = loginBody?.data?.userInfo?.token
   if (typeof token !== 'string' || token === '') {
-    throw new Error('登录失败，请检查设置里的账号密码')
+    // 带上服务端的原话(账号密码错/账号不存在等)，别只说一句笼统的登录失败
+    const reason = loginBody?.errmsg ?? loginBody?.errno ?? `状态码(${resp.status})`
+    throw new Error(`再漫画登录失败: ${reason}。请检查漫画源设置里的账号密码`)
   }
-  // 从JWT里取过期时间
-  const payloadPart = token.split('.')[1]
-  const payload = JSON.parse(
-    ctx.crypto.utf8Decode(ctx.crypto.base64Decode(payloadPart.replace(/-/g, '+').replace(/_/g, '/'))),
-  )
+  // 从JWT里取过期时间(令牌格式变了就按「很快过期」处理，下次调用自动重新登录，不要在这里抛出看不懂的错误)
+  let expiresAt = 0
+  try {
+    const payloadPart = token.split('.')[1]
+    const payload = JSON.parse(
+      ctx.crypto.utf8Decode(ctx.crypto.base64Decode(payloadPart.replace(/-/g, '+').replace(/_/g, '/'))),
+    )
+    expiresAt = (payload.exp ?? 0) * 1000
+  } catch {
+    ctx.log('登录令牌不是预期的JWT格式，按短期有效处理')
+  }
   ctx.state.token = token
-  ctx.state.tokenExpiresAt = (payload.exp ?? 0) * 1000
+  ctx.state.tokenExpiresAt = expiresAt > Date.now() ? expiresAt : Date.now() + 5 * 60 * 1000
   ctx.log('登录成功')
 }
 

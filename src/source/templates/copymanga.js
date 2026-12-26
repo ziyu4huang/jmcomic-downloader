@@ -105,10 +105,12 @@ defineExtractor({
         limit: String(limit),
         offset: String(offset),
       })
-      const list = data.list ?? []
+      // 个别条目没有comic对象(下架/受限)时跳过它，别让整个排行榜打不开
+      const list = (data.list ?? []).filter((item) => item?.comic != null)
+      const comics = list.map((item) => toSummary(item.comic))
       return {
-        comics: list.map((item) => toSummary(item.comic)),
-        hasMore: offset + list.length < data.total,
+        comics,
+        hasMore: offset + (data.list?.length ?? 0) < (data.total ?? 0),
       }
     }
 

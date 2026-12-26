@@ -273,7 +273,106 @@ impl Comic {
         let comic_json =
             serde_json::to_string_pretty(&comic).wrap_err("将Comic序列化为json失败")?;
 
-        std::fs::write(&metadata_path, comic_json)
+        // 原子写: 下载每个章节开头都会重写它，写到一半被杀不能留下半截文件
+        crate::utils::write_atomic(&metadata_path, comic_json.as_bytes())
+            .wrap_err(format!("写入文件`{}`失败", metadata_path.display()))?;
+
+        Ok(())
+    }
+
+    /// 把漫画元数据合并进磁盘上已有的那份(没有旧文件时写一份完整的)。
+    /// 每个章节开始下载时都会调用: 下载任务手里的是建任务时的快照，直接整份覆盖会把用户
+    /// 用「修正元数据」改过的标题/作者/标签/封面写回旧值，也会把后来新增的章节从元数据里抹掉。
+    /// 所以用户可编辑的字段以磁盘为准，章节列表取两边的并集(内存里没有的章节保留磁盘上的)
+    #[instrument(level = "error", skip_all, fields(comic_id = self.id, comic_title = self.name))]
+    pub fn merge_comic_metadata_to_disk(&self) -> eyre::Result<()> {
+        let comic_download_dir = self
+            .comic_download_dir
+            .as_ref()
+            .ok_or_eyre("`comic_download_dir`字段为`None`")?;
+        let metadata_path = comic_download_dir.join("元数据.json");
+
+        // 旧文件读不出来或不是JSON对象(损坏/手工改坏)时，退回整份写入
+        let existing = std::fs::read_to_string(&metadata_path)
+            .ok()
+            .and_then(|content| serde_json::from_str::<serde_json::Value>(&content).ok())
+            .and_then(|value| value.as_object().cloned());
+        let Some(existing) = existing else {
+            return self.save_comic_metadata();
+        };
+
+        std::fs::create_dir_all(comic_download_dir)
+            .wrap_err(format!("创建目录`{}`失败", comic_download_dir.display()))?;
+
+        let mut comic_json = serde_json::to_value(self)
+            .wrap_err("将Comic序列化为json失败")?
+            .as_object()
+            .cloned()
+            .unwrap_or_default();
+        // `isDownloaded`/`comicDownloadDir`是运行期推导的字段，不进元数据
+        comic_json.remove("isDownloaded");
+        comic_json.remove("comicDownloadDir");
+        if let Some(chapters) = comic_json.get_mut("chapterInfos").and_then(serde_json::Value::as_array_mut) {
+            for chapter in chapters {
+                if let Some(chapter) = chapter.as_object_mut() {
+                    chapter.remove("isDownloaded");
+                    chapter.remove("chapterDownloadDir");
+                }
+            }
+        }
+
+        // 用户可编辑的字段以磁盘为准(修正元数据改过的标题/作者/标签/简介/封面不被旧快照覆盖)
+        for key in ["name", "description", "author", "tags", "source"] {
+            if let Some(value) = existing.get(key) {
+                comic_json.insert(key.to_string(), value.clone());
+            }
+        }
+
+        // 章节并集: 内存里(本次快照)的章节在前，磁盘上独有的章节按序号补在后面
+        let memory_chapters = comic_json
+            .get("chapterInfos")
+            .and_then(serde_json::Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let memory_ids: HashSet<i64> = memory_chapters
+            .iter()
+            .filter_map(|chapter| chapter.get("chapterId").and_then(serde_json::Value::as_i64))
+            .collect();
+        let mut disk_only: Vec<serde_json::Value> = existing
+            .get("chapterInfos")
+            .and_then(serde_json::Value::as_array)
+            .map(|chapters| {
+                chapters
+                    .iter()
+                    .filter(|chapter| {
+                        !chapter
+                            .get("chapterId")
+                            .and_then(serde_json::Value::as_i64)
+                            .is_some_and(|chapter_id| memory_ids.contains(&chapter_id))
+                    })
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default();
+        if !disk_only.is_empty() {
+            disk_only.sort_by_key(|chapter| {
+                chapter
+                    .get("order")
+                    .and_then(serde_json::Value::as_i64)
+                    .unwrap_or(i64::MAX)
+            });
+            let mut chapters = memory_chapters;
+            chapters.extend(disk_only);
+            comic_json.insert("chapterInfos".to_string(), serde_json::Value::Array(chapters));
+        }
+
+        let merged_json = serde_json::to_string_pretty(&serde_json::Value::Object(comic_json))
+            .wrap_err("将Comic序列化为json失败")?;
+        // 内容没变就不写(每个章节开始时都会调用，免得白白重写几百KB)
+        if merged_json == serde_json::to_string_pretty(&serde_json::Value::Object(existing)).unwrap_or_default() {
+            return Ok(());
+        }
+        crate::utils::write_atomic(&metadata_path, merged_json.as_bytes())
             .wrap_err(format!("写入文件`{}`失败", metadata_path.display()))?;
 
         Ok(())
@@ -350,7 +449,9 @@ impl Comic {
             return Ok(());
         }
 
+        // 章节元数据都在漫画目录的直接子目录里，不必逐张图片走到叶子
         for entry in WalkDir::new(comic_download_dir)
+            .max_depth(2)
             .into_iter()
             .filter_map(Result::ok)
         {
@@ -360,19 +461,20 @@ impl Comic {
 
             let metadata_path = entry.path();
 
-            let metadata_str = std::fs::read_to_string(metadata_path)
-                .wrap_err(format!("读取`{}`失败", metadata_path.display()))?;
+            // 单个章节元数据坏了只跳过它: 否则这本漫画(乃至整个库存列表)都读不出来
+            let Ok(metadata_str) = std::fs::read_to_string(metadata_path) else {
+                continue;
+            };
+            let Ok(chapter_json) = serde_json::from_str::<serde_json::Value>(&metadata_str) else {
+                continue;
+            };
 
-            let chapter_json: serde_json::Value =
-                serde_json::from_str(&metadata_str).wrap_err(format!(
-                    "将`{}`反序列化为serde_json::Value失败",
-                    metadata_path.display()
-                ))?;
-
-            let chapter_id = chapter_json
+            let Some(chapter_id) = chapter_json
                 .get("chapterId")
                 .and_then(serde_json::Value::as_i64)
-                .ok_or_eyre(format!("`{}`没有`chapterId`字段", metadata_path.display()))?;
+            else {
+                continue;
+            };
 
             if let Some(chapter_info) = self
                 .chapter_infos

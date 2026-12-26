@@ -10,6 +10,7 @@ const zhCN = {
     tags: '标签：{tags}',
     status: '状态：{status}',
     openDownloadDir: '打开下载目录',
+    back: '返回',
   },
 
   tabs: {
@@ -17,7 +18,6 @@ const zhCN = {
     favorite: '收藏夹',
     weekly: '每周必看',
     downloaded: '本地库存',
-    source: '漫画源',
     chapter: '章节详情',
   },
 
@@ -25,7 +25,7 @@ const zhCN = {
     login: '登录',
     log: '日志',
     about: '关于',
-    configSaved: '保存配置成功',
+    configSaveFailed: '保存配置失败',
     autoLoginSuccess: '自动登录成功',
   },
 
@@ -45,8 +45,12 @@ const zhCN = {
       view: '最多点击',
       picture: '最多图片',
       like: '最多爱心',
+      label: '排序方式',
     },
     inputLabel: '关键词',
+    inputLabelTouch: '输入关键词',
+    emptyPrompt: '输入关键词搜索，也可以直接粘贴JM号或链接',
+    emptyPromptSource: '输入关键词搜索，或切到「每周必看」浏览这个漫画源的清单',
     aria: '搜索',
     warn: {
       inProgress: '有搜索正在进行，请稍后再试',
@@ -65,12 +69,14 @@ const zhCN = {
       updateTime: '更新时间',
     },
     folderAll: '全部',
-    syncButton: '收藏不对点我',
+    folderAria: '收藏夹文件夹',
+    sortAria: '收藏夹排序',
+    syncButton: '同步收藏夹',
     syncDone: '收藏夹已同步',
-    updateComics: '更新漫画',
-    deprecated: '已弃用，请改用{local}中的{update}按钮',
     emptyNoSource: '请先在`漫画源管理`里启用一个漫画源',
     emptyNoFavorites: '还没有收藏，在搜索或每周必看里点漫画卡片右上角的星号收藏',
+    loginRequired: '登录后可以查看JM的收藏夹',
+    emptyList: '这个收藏夹里还没有漫画',
     downloadAllButton: '下载整个收藏夹',
     gettingFavorites: '正在获取收藏夹',
     gettingFavoritesProgress: '正在获取收藏夹中的漫画({current}/{total})',
@@ -106,11 +112,12 @@ const zhCN = {
     },
     exportCbz: '导出cbz',
     exportPdf: '导出pdf',
-    hintDrag: '左键拖动进行框选，右键打开菜单',
-    hintDragTouch: '拖动进行框选',
-    hintButtons: '右边的按钮作用于勾选项',
     stats: '共 {comics} 部漫画，已下载 {progress} 话',
     chapterProgress: '已下载 {done}/{total} 话',
+    checkPage: '全选本页',
+    checkedCount: '已勾选 {count} 本',
+    empty: '本地库存是空的，下载过的漫画会出现在这里',
+    checkComic: '勾选《{title}》',
     exportedCbz: '导出cbz',
     exportedPdf: '导出pdf',
     deleteComic: '删除这本漫画',
@@ -125,6 +132,11 @@ const zhCN = {
     uncheck: '取消勾选',
     selectAll: '全选',
     uncheckAll: '取消全选',
+    invert: '反选',
+  },
+
+  selectionBar: {
+    selectAllHint: '勾选列表里全部 {count} 个可操作的章节',
   },
 
   updateComics: {
@@ -146,19 +158,21 @@ const zhCN = {
   },
 
   chapter: {
-    empty: '请先选择漫画(搜索、收藏夹、每周必看、本地库存、漫画源)',
+    empty: '请先选择一本漫画(搜索、收藏夹、每周必看、本地库存)',
     sourceTag: '漫画源：{name}',
     mode: {
       download: '下载',
       export: '导出',
+      label: '章节面板',
     },
     check: '检查',
     refresh: '刷新',
     downloadChecked: '下载勾选章节',
+    downloadQueued: '已为 {count} 个章节创建下载任务',
+    downloadQueueFailed: '创建下载任务失败',
     readChapter: '阅读此话',
     abnormalMark: '非正常章节(番外/公告等)',
     selectedCount: '已选 {count} 章',
-    pageOf: '第{page}页/共{total}页',
     sort: {
       label: '章节排序',
       site: '顺向(原始)',
@@ -194,6 +208,7 @@ const zhCN = {
       legendPdfOnly: '仅 曾导出过PDF',
       legendCbzOnly: '仅 曾导出过CBZ',
       legendBoth: '曾导出过PDF+CBZ',
+      legend: '底色说明',
     },
     metaFix: {
       title: '修正元数据',
@@ -236,8 +251,6 @@ const zhCN = {
       completed: '已完成',
       export: '导出进度',
     },
-    hintDblclick: '左键拖动进行框选，右键打开菜单，双击暂停/继续',
-    hintDblclickTouch: '拖动框选，双击暂停/继续',
     summary: {
       none: '无进行中任务',
       active: '{count} 个任务 · {done}/{total} 张',
@@ -258,8 +271,10 @@ const zhCN = {
     resumeAll: '全部恢复({count})',
     resumeAllDone: '已恢复{count}个任务',
     restored: '已恢复{count}个上次未完成的下载任务，正在继续下载',
-    hintDrag: '左键拖动进行框选，右键打开菜单',
-    hintDragTouch: '拖动进行框选',
+    rowHint: '双击暂停/继续',
+    selectTask: '勾选任务：{title}',
+    selectedCount: '已勾选 {count} 个任务',
+    emptyUncompleted: '没有进行中的下载任务',
     menu: {
       selectAll: '全选',
       resume: '继续',
@@ -277,6 +292,9 @@ const zhCN = {
       pdfMergeFailed: 'PDF合并失败',
       pdfMergeDone: 'PDF合并完成',
       openExportDir: '打开导出目录',
+      recordCount: '共 {count} 条导出记录',
+      removeRecords: '移除 {count} 条记录',
+      empty: '还没有导出记录',
     },
   },
 

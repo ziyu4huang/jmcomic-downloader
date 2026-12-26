@@ -95,6 +95,12 @@ test('非正常章节关键词', () => {
   assert.equal(isNormalChapterTitle('番外1'), false)
   // 有编号但命中关键词也不算正常章节
   assert.equal(isNormalChapterTitle('特別篇 第3話'), false)
+  assert.equal(isNormalChapterTitle('第17卷番外'), false)
+  // 完结之类的状态词常挂在正式章节标题末尾，有编号的就是正常章节(最终话不能被过滤掉)
+  assert.equal(isNormalChapterTitle('第120話 完結'), true)
+  assert.equal(isAbnormalChapterTitle('第120話 完結'), false)
+  assert.equal(isNormalChapterTitle('完結'), false)
+  assert.equal(isAbnormalChapterTitle('完結'), true)
 })
 
 test('过滤规则可靠性: 一半以上抓得到编号才算可靠', () => {

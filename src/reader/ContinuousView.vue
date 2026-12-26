@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Virtualizer } from 'virtua/vue'
 import PageImg from './PageImg.vue'
 import { useReaderStore } from './readerStore.ts'
@@ -41,6 +41,24 @@ function itemHeight(pageIdx: number): number {
   return Math.max(1, Math.round((dim.height / dim.width) * w))
 }
 
+/** 对齐中的目标页: 程序滚动(进度恢复/外部跳页)期间，列表自己的滚动事件不回写store。
+    虚拟列表按估算高度落点，滚到位之前的那几帧算出来的顶部页可能是别的页，回写会把刚恢复的进度改掉 */
+let aligningPage: number | null = null
+let alignDeadline = 0
+/** 落点与目标页对不上(前后页高度估计偏差大)时，最多这么久之后就不再等，交回给滚动同步 */
+const ALIGN_SETTLE_MS = 600
+
+/** 把列表滚到某一页的顶部(程序发起的滚动) */
+function scrollToPage(pageIdx: number): void {
+  const handle = virtualizerRef.value
+  if (handle === undefined) {
+    return
+  }
+  aligningPage = pageIdx
+  alignDeadline = performance.now() + ALIGN_SETTLE_MS
+  handle.scrollToIndex(pageIdx)
+}
+
 /** 滚动时把顶部可见页同步给store: 进度记录、前瞻预载都在store那条路上完成。
     同步由`pageAtScrollTop`与store.pageIndex比对驱动，滚动引起的变更不会再回滚列表 */
 function onScroll(): void {
@@ -49,12 +67,19 @@ function onScroll(): void {
     return
   }
   const page = handle.findItemIndex(handle.scrollOffset + 40)
+  if (aligningPage !== null) {
+    // 落点就是目标页: 对齐完成，之后的滚动才算用户的
+    if (page === aligningPage || performance.now() > alignDeadline) {
+      aligningPage = null
+    }
+    return
+  }
   if (page !== store.pageIndex && page >= 0 && page < store.pageCount) {
     store.goToPage(page)
   }
 }
 
-/** 外部跳页(进度恢复/readerGoto/切章节)滚到对应页；自己滚出来的同步不回滚 */
+/** 外部跳页(切章节/自动化工具readerGoto)滚到对应页；自己滚出来的同步不回滚 */
 watch(
   () => store.pageIndex,
   (idx) => {
@@ -65,19 +90,22 @@ watch(
     if (handle.findItemIndex(handle.scrollOffset + 40) === idx) {
       return
     }
-    handle.scrollToIndex(idx)
+    scrollToPage(idx)
   },
 )
 
-/** 打开/切模式时对齐到当前页(进度恢复的页码由store先设好) */
+/** 打开/换会话/切到条漫模式时对齐到当前页(进度恢复的页码由store先设好)。
+    PDF的页数要等解析完才知道，所以等loading结束、列表有了数据再滚 */
 watch(
-  () => store.showing,
-  async (showing) => {
-    if (showing) {
-      const handle = virtualizerRef.value
-      handle?.scrollToIndex(store.pageIndex)
+  () => [store.showing, store.session?.token, store.loading, store.pageCount > 0] as const,
+  async ([showing, , loading, hasPages]) => {
+    if (!showing || loading || !hasPages) {
+      return
     }
+    await nextTick()
+    scrollToPage(store.pageIndex)
   },
+  { immediate: true },
 )
 </script>
 

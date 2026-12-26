@@ -7,7 +7,7 @@ use aes::Aes256;
 use base64::engine::general_purpose;
 use base64::Engine;
 use bytes::Bytes;
-use eyre::{eyre, OptionExt, WrapErr};
+use eyre::{bail, eyre, WrapErr};
 use image::ImageFormat;
 use parking_lot::RwLock;
 use reqwest::cookie::Jar;
@@ -88,8 +88,10 @@ pub struct JmClient {
     img_client: Arc<RwLock<ClientWithMiddleware>>,
     /// 自动换线的运行期覆盖(仅内置线路间轮换)；`None`表示按用户配置的线路请求
     line_override: Arc<RwLock<Option<String>>>,
-    /// 已知失效的内置线路，轮换时跳过；线路恢复成功后移除
+    /// 已知失效的内置线路，轮换时跳过；配置线路自己请求成功后移除
     dead_lines: Arc<RwLock<Vec<String>>>,
+    /// 配置线路被标记失效后，下一次放行请求回去试它的时刻(只在覆盖期间有值)
+    configured_probe_at: Arc<RwLock<Option<std::time::Instant>>>,
     /// 从JM官方域名服务动态发现的线路(空=还没发现过)，轮换时追加进线路池
     dynamic_lines: Arc<RwLock<Vec<String>>>,
     /// 从`/setting`动态跟隨的最新app版本号(空=还没发现过，用内置APP_VERSION)。
@@ -119,6 +121,7 @@ impl JmClient {
             img_client,
             line_override: Arc::new(RwLock::new(None)),
             dead_lines: Arc::new(RwLock::new(Vec::new())),
+            configured_probe_at: Arc::new(RwLock::new(None)),
             dynamic_lines: Arc::new(RwLock::new(Vec::new())),
             dynamic_version: Arc::new(RwLock::new(None)),
         }
@@ -132,12 +135,29 @@ impl JmClient {
             .unwrap_or_else(|| APP_VERSION.to_string())
     }
 
-    /// 当前生效的接口线路: 自动换线的覆盖优先，否则用用户配置的线路
+    /// 当前生效的接口线路: 自动换线的覆盖优先，否则用用户配置的线路。
+    /// 覆盖期间每到试探时刻就放一笔请求改走配置线路: 通了就回到配置线路，
+    /// 不通就在这一笔里换回可用线路(见`jm_request_once`，失败不传给调用方)
     fn effective_api_domain(&self) -> String {
-        if let Some(domain) = self.line_override.read().clone() {
-            return domain;
+        let override_domain = self.line_override.read().clone();
+        let Some(override_domain) = override_domain else {
+            return self.app.get_config().read().get_api_domain();
+        };
+        let probe_due = self
+            .configured_probe_at
+            .read()
+            .is_some_and(|probe_at| probe_at <= std::time::Instant::now());
+        if probe_due {
+            return self.app.get_config().read().get_api_domain();
         }
-        self.app.get_config().read().get_api_domain()
+        override_domain
+    }
+
+    /// 配置线路是否允许自动换线: 总开关打开且不是`Custom`(自定义域名永不换线)
+    fn auto_switch_enabled(&self) -> bool {
+        let config = self.app.get_config();
+        let config = config.read();
+        config.auto_switch_api_domain && !matches!(config.api_domain_mode, crate::config::ApiDomainMode::Custom)
     }
 
     /// 线路下线时轮换到下一条没失效的线路(`Custom`模式永不换线)。
@@ -154,9 +174,15 @@ impl JmClient {
         let mut pool: Vec<String> = builtin.iter().map(|domain| domain.to_string()).collect();
         pool.extend(self.dynamic_lines.read().iter().cloned());
         let current = self.effective_api_domain();
+        let configured = self.app.get_config().read().get_api_domain();
         let mut dead_lines = self.dead_lines.write();
         if !dead_lines.contains(&current) {
             dead_lines.push(current.clone());
+        }
+        // 配置线路失效: 记下试探时刻，之后定期放一笔请求回去试它
+        if current == configured {
+            *self.configured_probe_at.write() =
+                Some(std::time::Instant::now() + CONFIGURED_LINE_PROBE_INTERVAL);
         }
         let start = pool.iter().position(|domain| *domain == current)? + 1;
         for offset in 0..pool.len() {
@@ -212,7 +238,13 @@ impl JmClient {
         let api_client = self.api_client.read().clone();
         for url in API_DOMAIN_SERVER_URLS {
             let body = match api_client.get(url).send().await {
-                Ok(resp) if resp.status().is_success() => resp.text().await.unwrap_or_default(),
+                Ok(resp) if resp.status().is_success() => match resp.text().await {
+                    Ok(body) => body,
+                    Err(_) => {
+                        tracing::debug!(err_title = "JM域名服务响应读取失败", message = format!("`{url}`，尝试下一个"));
+                        continue;
+                    }
+                },
                 _ => {
                     tracing::debug!(err_title = "JM域名服务请求失败", message = format!("`{url}`，尝试下一个"));
                     continue;
@@ -234,19 +266,28 @@ impl JmClient {
         None
     }
 
-    /// 请求成功时清理换线状态: 当前覆盖线路标记为恢复，回到用户配置的线路
-    fn note_api_success(&self) {
-        let override_domain = self.line_override.write().take();
-        if let Some(domain) = override_domain {
-            self.dead_lines.write().retain(|dead| dead != &domain);
-            tracing::info!(err_title = "JM线路已恢复", message = format!("线路`{domain}`恢复正常，回到用户配置的线路"));
+    /// 请求成功时更新换线状态。
+    /// 只有**配置线路自己**请求成功才算恢复(回到配置线路)；备援线路成功不清覆盖——
+    /// 以前任何成功都清，于是配置线路已死时每笔请求都在死线与备援线之间来回跳
+    fn note_api_success(&self, domain_used: &str) {
+        if self.line_override.read().is_none() {
+            return;
         }
+        let configured = self.app.get_config().read().get_api_domain();
+        if domain_used != configured {
+            return;
+        }
+        self.line_override.write().take();
+        self.dead_lines.write().retain(|dead| dead != &configured);
+        *self.configured_probe_at.write() = None;
+        tracing::info!(err_title = "JM线路已恢复", message = format!("线路`{configured}`恢复正常，回到用户配置的线路"));
     }
 
     /// 清除自动换线状态(用户改了线路配置时调用)
     pub fn clear_line_override(&self) {
         *self.line_override.write() = None;
         self.dead_lines.write().clear();
+        *self.configured_probe_at.write() = None;
     }
 
     pub fn reload_client(&self) {
@@ -284,7 +325,38 @@ impl JmClient {
         unreachable!("循环恰好两轮，第二轮必然返回")
     }
 
+    /// 单次接口请求。请求期间若发生了自动换线(当前线路失效并换到了别的线路)，
+    /// 在换到的线路上把这笔请求补发一次——线路切换的失败不传给调用方
     async fn jm_request_once(
+        &self,
+        method: reqwest::Method,
+        path: ApiPath,
+        query: Option<serde_json::Value>,
+        form: Option<serde_json::Value>,
+        ts: u64,
+    ) -> eyre::Result<JmHttpResponse> {
+        for round in 0..2u8 {
+            let override_before = self.line_override.read().clone();
+            // 这一笔是不是在试探配置线路(覆盖期间到了试探时刻)
+            let was_probe = override_before.is_some()
+                && self.effective_api_domain() == self.app.get_config().read().get_api_domain();
+            let result = self
+                .jm_request_on_line(method.clone(), path.clone(), query.clone(), form.clone(), ts)
+                .await;
+            if round == 0 {
+                let rotated = *self.line_override.read() != override_before;
+                // 试探配置线路失败后仍由备援线路顶着(覆盖没变): 这一笔在备援线路上补发
+                let probe_failed = was_probe && result.is_err() && self.line_override.read().is_some();
+                if rotated || probe_failed {
+                    continue;
+                }
+            }
+            return result;
+        }
+        unreachable!("循环最多两轮，第二轮必然返回")
+    }
+
+    async fn jm_request_on_line(
         &self,
         method: reqwest::Method,
         path: ApiPath,
@@ -311,13 +383,14 @@ impl JmClient {
         };
 
         let api_domain = self.effective_api_domain();
-        let path = path.as_str();
+        let path_str = path.as_str();
         let request = self
             .api_client
             .read()
-            .request(method, format!("https://{api_domain}{path}").as_str())
+            .request(method, format!("https://{api_domain}{path_str}").as_str())
             .header("token", token)
             .header("tokenparam", tokenparam)
+            .timeout(API_REQUEST_TIMEOUT)
             .header("user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36");
 
         let http_resp = match form {
@@ -332,7 +405,7 @@ impl JmClient {
                 } else {
                     e.to_string()
                 };
-                let site_error = SiteError::network(format!("JM接口`{path}`请求失败: {message}"));
+                let site_error = SiteError::network(format!("JM接口`{path_str}`请求失败: {message}"));
                 if reportable {
                     if let Some(request_token) = request_token {
                         request_token.fail(&site_error);
@@ -350,7 +423,19 @@ impl JmClient {
             .and_then(|value| value.trim().parse::<u64>().ok())
             .map(|seconds| std::time::Duration::from_secs(seconds.min(60 * 60)));
         let cf_mitigated = http_resp.headers().contains_key("cf-mitigated");
-        let body = http_resp.text().await.unwrap_or_default();
+        // 正文读到一半断开要按网络错误处理: 当成空正文会把一条健康线路误判成线路下线
+        let body = match http_resp.text().await {
+            Ok(body) => body,
+            Err(e) => {
+                let site_error = SiteError::network(format!("JM接口`{path_str}`读取响应失败: {e}"));
+                if reportable {
+                    if let Some(request_token) = request_token {
+                        request_token.fail(&site_error);
+                    }
+                }
+                return Err(eyre::Report::from(e).wrap_err("读取响应失败"));
+            }
+        };
 
         // 挑战页的正文是Cloudflare的大页HTML，直接换干净的错误信息
         if cf_mitigated || body.to_lowercase().contains("cf_chl_") {
@@ -368,7 +453,7 @@ impl JmClient {
             // 不能当线路下线——否则每次下载都被误判domainDead，五条线路全被轮换标记成死线
             let looks_json = body.trim_start().starts_with('{')
                 || body.trim_start().starts_with('[')
-                || path == ApiPath::GetScrambleId.as_str();
+                || path == ApiPath::GetScrambleId;
             if !looks_json {
                 let site_error = SiteError::domain_dead(&body);
                 if reportable {
@@ -377,8 +462,9 @@ impl JmClient {
                     }
                 }
                 // 线路下线且开启自动换线: 在内置线路间轮换(运行期覆盖，重启回到用户配置)；
-                // 内置全灭时从JM官方域名服务拉最新线路，域名更新不用等新版本
-                if self.app.get_config().read().auto_switch_api_domain {
+                // 内置全灭时从JM官方域名服务拉最新线路，域名更新不用等新版本。
+                // `Custom`是用户自己填的域名，永不换线
+                if self.auto_switch_enabled() {
                     let new_domain = match self.rotate_api_domain() {
                         Some(domain) => Some(domain),
                         // builtin全部失效: 动态发现补池
@@ -396,8 +482,8 @@ impl JmClient {
             if let Some(request_token) = request_token {
                 request_token.succeed();
             }
-            // 请求成功: 清掉自动换线的覆盖(线路恢复了就回到用户配置的线路)
-            self.note_api_success();
+            // 请求成功: 配置线路自己通了就回到配置线路(备援线路成功不动覆盖)
+            self.note_api_success(&api_domain);
             return Ok(JmHttpResponse { status, body });
         }
         // 其余非200: 分类并统计，状态码与正文仍交给调用方(它们有更具体的错误文案)
@@ -829,6 +915,7 @@ impl JmClient {
             async move {
                 img_client
                     .get(&url)
+                    .timeout(IMG_REQUEST_TIMEOUT)
                     .header("user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36")
                     .send()
                     .await
@@ -838,8 +925,25 @@ impl JmClient {
     }
 }
 
+/// 接口请求的总超时: 没有超时时，睡眠唤醒或代理断开后假死的连接会让任务永远卡在下载中
+const API_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// 单张图片的总超时(图片可能几MB，给得比接口宽)
+const IMG_REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
+/// 建连超时与读超时(两次读到数据之间的最长等待)，三个client共用
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+const READ_TIMEOUT: Duration = Duration::from_secs(60);
+/// TCP keepalive间隔: 让系统尽早发现 silently dead 的连接，而不是无限等待
+const TCP_KEEPALIVE: Duration = Duration::from_secs(30);
+/// 配置线路被标记失效后，每隔这么久放一笔请求回去试它(只在自动换线的覆盖期间)
+const CONFIGURED_LINE_PROBE_INTERVAL: Duration = Duration::from_secs(10 * 60);
+
 pub fn create_api_client(app: &AppHandle, jar: &Arc<Jar>) -> ClientWithMiddleware {
-    let builder = reqwest::ClientBuilder::new().cookie_provider(jar.clone());
+    let builder = reqwest::ClientBuilder::new()
+        .cookie_provider(jar.clone())
+        .connect_timeout(CONNECT_TIMEOUT)
+        .read_timeout(READ_TIMEOUT)
+        .tcp_keepalive(TCP_KEEPALIVE)
+        .timeout(API_REQUEST_TIMEOUT);
 
     let builder = with_proxy(app, builder, "`JmClient`");
 
@@ -857,16 +961,23 @@ pub fn create_api_client(app: &AppHandle, jar: &Arc<Jar>) -> ClientWithMiddlewar
         .build()
 }
 
-/// 下载图片用的client: 不做任何透明重试(重试交给上层，带退避与guard统计)
+/// 下载图片用的client: 不做任何透明重试(重试交给上层，带退避与guard统计)，超时由每个请求自己设
 pub fn create_img_client(app: &AppHandle) -> ClientWithMiddleware {
-    let builder = reqwest::ClientBuilder::new();
+    let builder = reqwest::ClientBuilder::new()
+        .connect_timeout(CONNECT_TIMEOUT)
+        .read_timeout(READ_TIMEOUT)
+        .tcp_keepalive(TCP_KEEPALIVE);
     let builder = with_proxy(app, builder, "`JmClient`图片");
     reqwest_middleware::ClientBuilder::new(builder.build().unwrap()).build()
 }
 
 /// 自定义漫画源下载图片用的client(带独立cookie jar，同样不做透明重试)
 pub fn create_source_img_client(app: &AppHandle, jar: &Arc<Jar>) -> ClientWithMiddleware {
-    let builder = reqwest::ClientBuilder::new().cookie_provider(jar.clone());
+    let builder = reqwest::ClientBuilder::new()
+        .cookie_provider(jar.clone())
+        .connect_timeout(CONNECT_TIMEOUT)
+        .read_timeout(READ_TIMEOUT)
+        .tcp_keepalive(TCP_KEEPALIVE);
     let builder = with_proxy(app, builder, "`SourceHttp`图片");
     reqwest_middleware::ClientBuilder::new(builder.build().unwrap()).build()
 }
@@ -932,24 +1043,27 @@ fn decrypt_data(ts: u64, data: &str) -> eyre::Result<String> {
 fn decrypt_data_with_secret(ts: &str, data: &str, secret: &str) -> eyre::Result<String> {
     // 使用Base64解码传入的数据，得到AES-256-ECB加密的数据
     let aes256_ecb_encrypted_data = general_purpose::STANDARD.decode(data)?;
+    // 服务端返回的密文长度不对时直接报错(不能panic: release是panic=abort，会带崩整个app)
+    if aes256_ecb_encrypted_data.is_empty() || aes256_ecb_encrypted_data.len() % 16 != 0 {
+        bail!("密文长度不合法({}字节，不是16的倍数)，可能是密钥已更换", aes256_ecb_encrypted_data.len());
+    }
     // 生成密钥
     let key = utils::md5_hex(&format!("{ts}{secret}"));
     // 使用AES-256-ECB进行解密
     let cipher = Aes256::new(GenericArray::from_slice(key.as_bytes()));
-    let decrypted_data_with_padding: Vec<u8> = aes256_ecb_encrypted_data
-        .chunks(16)
-        .map(GenericArray::clone_from_slice)
-        .flat_map(|mut block| {
-            cipher.decrypt_block(&mut block);
-            block.to_vec()
-        })
-        .collect();
+    let mut decrypted_data_with_padding = aes256_ecb_encrypted_data;
+    for block in decrypted_data_with_padding.chunks_exact_mut(16) {
+        let block = GenericArray::from_mut_slice(block);
+        cipher.decrypt_block(block);
+    }
     // 去除PKCS#7填充，根据最后一个字节的值确定填充长度
-    let padding_length = decrypted_data_with_padding.last().copied().unwrap() as usize;
-    let decrypted_data_without_padding =
-        decrypted_data_with_padding[..decrypted_data_with_padding.len() - padding_length].to_vec();
+    let padding_length = usize::from(*decrypted_data_with_padding.last().unwrap());
+    if !(1..=16).contains(&padding_length) || padding_length > decrypted_data_with_padding.len() {
+        bail!("解密后的填充不合法(填充长度{padding_length})，可能是密钥已更换");
+    }
+    let decrypted_data_without_padding = &decrypted_data_with_padding[..decrypted_data_with_padding.len() - padding_length];
     // 将解密后的数据转换为UTF-8字符串
-    let decrypted_data = String::from_utf8(decrypted_data_without_padding)?;
+    let decrypted_data = String::from_utf8(decrypted_data_without_padding.to_vec())?;
     Ok(decrypted_data)
 }
 
@@ -1026,8 +1140,21 @@ mod tests {
 
     /// 没有Server字段或空清单时返回None
     #[test]
-    fn 域名服务响应缺Server时返回空() {
+    fn 域名服务响应缺server时返回空() {
         assert_eq!(parse_domain_server_response("not-base64!!"), None);
+    }
+
+    /// 服务端返回的密文不合法时必须报错而不是panic(release是panic=abort，panic会带崩整个app)
+    #[test]
+    fn 解密对不合法的密文报错不panic() {
+        // 空密文
+        assert!(decrypt_data_with_secret("1", "", APP_DATA_SECRET).is_err());
+        // 长度不是16的倍数
+        let odd = general_purpose::STANDARD.encode([1u8, 2, 3]);
+        assert!(decrypt_data_with_secret("1", &odd, APP_DATA_SECRET).is_err());
+        // 长度合法但密钥不对: 解出来不是合法的PKCS#7填充/UTF-8
+        let wrong_key = "NSAThS5dKFDE01ywmpjbuR1bIo8W+50vrg69OB8ebL4SVjyaTcI6R2hYcbeAObw8";
+        assert!(decrypt_data_with_secret("", wrong_key, "wrong-secret").is_err());
     }
 
     /// data为空数组(不存在的ID/灰名单静默拒绝)时翻译成语义化错误

@@ -253,6 +253,15 @@ impl DownloadManager {
         let comic_title = comic.name.clone();
         let mut tasks = self.download_tasks.write();
 
+        // 活动中的任务(排队/下载/暂停)直接拒绝: 必须先于清临时目录——
+        // 带签名链接的站点每次解析出的链接都不同，先清再拒绝等于把正在下载的章节的半成品删了
+        if let Some(task) = tasks.get(&chapter_id) {
+            let state = *task.state_sender.borrow();
+            if matches!(state, Pending | Downloading | Paused) {
+                return Err(eyre!("章节ID为`{chapter_id}`的下载任务已存在"));
+            }
+        }
+
         // 旧任务的链接与这次解析出的不同时先清临时目录，防按序号续传错位
         // (双击重下的链接是重新解析的，站点轮换过链接时会整章重下——安全优先)
         if let Some(old_task) = tasks.get(&chapter_id) {
@@ -266,13 +275,6 @@ impl DownloadManager {
                         }
                     }
                 }
-            }
-        }
-
-        if let Some(task) = tasks.get(&chapter_id) {
-            let state = *task.state_sender.borrow();
-            if matches!(state, Pending | Downloading | Paused) {
-                return Err(eyre!("章节ID为`{chapter_id}`的下载任务已存在"));
             }
         }
 
@@ -306,6 +308,10 @@ impl DownloadManager {
         let Some(task) = tasks.get(&chapter_id) else {
             return Err(eyre!("未找到章节ID为`{chapter_id}`的下载任务"));
         };
+        // 已完成的任务没有暂停的意义(以前会把已完成的章节标成已暂停)
+        if *task.state_sender.borrow() == DownloadTaskState::Completed {
+            return Err(eyre!("章节ID为`{chapter_id}`的下载任务已完成，无需暂停"));
+        }
         // 人工操作清掉"待继续"标记
         task.resume_pending.store(false, Ordering::Relaxed);
         task.set_state(DownloadTaskState::Paused);
@@ -318,6 +324,15 @@ impl DownloadManager {
         let Some(task) = tasks.get(&chapter_id) else {
             return Err(eyre!("未找到章节ID为`{chapter_id}`的下载任务"));
         };
+        match *task.state_sender.borrow() {
+            // 已完成的章节不能"恢复": 以前会把它重新下载一遍并替换掉已完成的章节
+            DownloadTaskState::Completed => {
+                return Err(eyre!("章节ID为`{chapter_id}`的下载任务已完成，无需恢复"));
+            }
+            // 排队/下载中本来就是进行中，恢复是空操作(界面的批量恢复不按状态筛选)
+            DownloadTaskState::Pending | DownloadTaskState::Downloading => return Ok(()),
+            DownloadTaskState::Paused | DownloadTaskState::Failed => {}
+        }
         // 恢复时重置自动重试的计数(等于给这次人工重试重新计次)，重解析预算也一并清零
         task.resume_pending.store(false, Ordering::Relaxed);
         task.attempt.store(0, std::sync::atomic::Ordering::Relaxed);

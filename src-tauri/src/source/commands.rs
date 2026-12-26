@@ -90,10 +90,16 @@ fn import_sources_inner(app: &AppHandle, paths: &[String]) -> eyre::Result<Vec<S
             "将文件`{path}`反序列化为SourceFile失败，可能不是漫画源文件"
         ))?;
 
-        // ID不合法或已存在时重新生成ID，避免覆盖已有的漫画源
+        // 没有脚本的文件不是漫画源(选错文件/不是这个格式)，直接报错而不是导进一个空壳
+        if source.script.trim().is_empty() {
+            eyre::bail!("`{path}`里没有extractor脚本，不是漫画源文件");
+        }
+        // ID不合法、已存在、或是内置漫画源的ID时重新生成ID:
+        // 内置ID(`builtin-*`)的文件会直接顶替app内置的脚本，导入的文件不该有这种效果
         let id_is_invalid = store::validate_source_id(&source.id).is_err();
+        let id_is_builtin = source.id.starts_with("builtin-");
         let id_exists = !id_is_invalid && store::source_path(app, &source.id)?.exists();
-        if id_is_invalid || id_exists {
+        if id_is_invalid || id_is_builtin || id_exists {
             source.id = store::generate_source_id();
         }
         source.created_at = now;
@@ -116,9 +122,161 @@ pub fn export_source(app: AppHandle, source_id: String, path: String) -> Command
 }
 
 fn export_source_inner(app: &AppHandle, source_id: &str, path: &str) -> eyre::Result<()> {
-    let source = store::load_source(app, source_id)?;
+    let mut source = store::load_source(app, source_id)?;
+    // 导出的文件是拿去分享的: 账号密码之类的设置不能跟着出去
+    let stripped = strip_secret_settings(&mut source);
+    if !stripped.is_empty() {
+        tracing::info!(
+            err_title = "导出漫画源时已清空账号类设置",
+            message = format!("`{}`: {}", source.name, stripped.join("、"))
+        );
+    }
     let json = serde_json::to_string_pretty(&source).wrap_err("将SourceFile序列化为json失败")?;
     std::fs::write(path, json).wrap_err(format!("写入文件`{path}`失败"))
+}
+
+/// 把设置里像是账号凭据的项清空，返回被清空的键。
+/// 两类: 脚本的`settingsSchema`里声明为`type: 'password'`的项，以及名字本身就像密码/令牌的项
+/// (Komiic/再漫画的账号密码都填在漫画源设置里，以前导出会把密码明文一起写进分享文件)
+fn strip_secret_settings(source: &mut SourceFile) -> Vec<String> {
+    let mut stripped = Vec::new();
+    let password_keys = password_schema_keys(&source.script);
+    let looks_secret = |key: &str| {
+        let key_lower = key.to_lowercase();
+        key_lower.contains("password")
+            || key_lower.contains("passwd")
+            || key_lower.contains("pwd")
+            || key_lower.contains("secret")
+            || key_lower.contains("token")
+            || password_keys.iter().any(|password_key| password_key == key)
+    };
+    let Some(settings) = source.settings.as_object_mut() else {
+        return stripped;
+    };
+    for (key, value) in settings.iter_mut() {
+        let is_blank = value.is_null() || value.as_str() == Some("");
+        if looks_secret(key) && !is_blank {
+            *value = serde_json::Value::String(String::new());
+            stripped.push(key.clone());
+        }
+    }
+    stripped
+}
+
+/// 从脚本里找出`settingsSchema`中声明为`type: 'password'`的设置项的键
+fn password_schema_keys(script: &str) -> Vec<String> {
+    const PASSWORD_TYPE: &str = "password";
+    const LOOKBACK: usize = 400;
+    let mut keys = Vec::new();
+    let mut search_from = 0;
+    while let Some(offset) = script[search_from..].find("type") {
+        let type_at = search_from + offset;
+        search_from = type_at + "type".len();
+        // 形如 `type: 'password'` / `type:"password"`(中间可有空白与引号)
+        let after = script[search_from..].trim_start();
+        let Some(after) = after.strip_prefix(':') else {
+            continue;
+        };
+        let after = after.trim_start();
+        let Some(quote @ ('\'' | '"')) = after.chars().next() else {
+            continue;
+        };
+        let Some(after) = after[1..].strip_prefix(PASSWORD_TYPE) else {
+            continue;
+        };
+        if !after.trim_start().starts_with(quote) {
+            continue;
+        }
+        // 往前找最近的`key: '...'`(窗口起点要对齐到字符边界，脚本里有中文)
+        let mut window_start = type_at.saturating_sub(LOOKBACK);
+        while !script.is_char_boundary(window_start) {
+            window_start += 1;
+        }
+        let window = &script[window_start..type_at];
+        if let Some(key_offset) = window.rfind("key") {
+            let candidate = &window[key_offset + "key".len()..];
+            let candidate = candidate.trim_start();
+            if let Some(candidate) = candidate.strip_prefix(':') {
+                let candidate = candidate.trim_start();
+                let key_quote = match candidate.chars().next() {
+                    Some(quote @ ('\'' | '"')) => quote,
+                    _ => continue,
+                };
+                let rest = &candidate[key_quote.len_utf8()..];
+                if let Some(end) = rest.find(key_quote) {
+                    let key = &rest[..end];
+                    // 排除把`monkey:`之类误当`key:`的情况: 键名只该是普通标识符
+                    if !key.is_empty()
+                        && key.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '-')
+                    {
+                        keys.push(key.to_string());
+                    }
+                }
+            }
+        }
+    }
+    keys
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn strip(script: &str, settings: serde_json::Value) -> (serde_json::Value, Vec<String>) {
+        let mut source: SourceFile = serde_json::from_value(serde_json::json!({
+            "name": "测试",
+            "script": script,
+            "settings": settings,
+        }))
+        .expect("构造测试用的漫画源失败");
+        let stripped = strip_secret_settings(&mut source);
+        (source.settings, stripped)
+    }
+
+    #[test]
+    fn 导出时清空密码类设置() {
+        // komiic.js同款: 密码项在settingsSchema里声明为password
+        let script = r#"
+          settingsSchema: [
+            { key: 'email', label: '邮箱', type: 'text', default: '' },
+            { key: 'password', label: '密码', type: 'password', default: '' },
+            { key: "apiDomain", label: "接口域名", type: "text" },
+          ],
+        "#;
+        let (settings, stripped) = strip(
+            script,
+            serde_json::json!({ "email": "me@example.com", "password": "p@ss", "apiDomain": "komiic.com" }),
+        );
+        assert_eq!(stripped, vec!["password"]);
+        assert_eq!(settings["password"], "");
+        assert_eq!(settings["email"], "me@example.com");
+        assert_eq!(settings["apiDomain"], "komiic.com");
+    }
+
+    #[test]
+    fn 键名像凭据的设置也清空() {
+        let script = "defineExtractor({ name: 'x' })";
+        let (settings, stripped) = strip(
+            script,
+            serde_json::json!({ "loginToken": "abc", "api_secret": "s", "username": "u", "note": "password hint" }),
+        );
+        // (JSON对象的键按字典序遍历，所以先api_secret后loginToken)
+        assert_eq!(stripped, vec!["api_secret", "loginToken"]);
+        assert_eq!(settings["loginToken"], "");
+        assert_eq!(settings["api_secret"], "");
+        // 用户名不是凭据，照常导出
+        assert_eq!(settings["username"], "u");
+    }
+
+    #[test]
+    fn 密码本来就是空的不会被记成清空过() {
+        let (settings, stripped) = strip(
+            "{ key: 'password', type: 'password' }",
+            serde_json::json!({ "password": "" }),
+        );
+        assert!(stripped.is_empty());
+        assert_eq!(settings["password"], "");
+    }
 }
 
 #[tauri::command(async)]

@@ -197,9 +197,10 @@ pub fn run() {
             // 本地API：等待前端agentBridge回应的UI请求表 + 运行中服务器的句柄
             app.manage(std::sync::Arc::new(local_api::PendingUiRequests::new()));
             app.manage(RwLock::new(None::<local_api::LocalApiHandle>));
+            app.manage(local_api::ApiRestartLock::default());
 
             logger::init(app.handle())?;
-            local_api::startup(app.handle())?;
+            local_api::startup(app.handle());
 
             // 恢复上次未完成的下载队列(放在logger就绪后，日志才进得了ring buffer)。
             // 恢复的任务先暂停，等前端就绪后调`resume_restored_download_tasks`自动继续

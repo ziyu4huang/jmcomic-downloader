@@ -1,11 +1,21 @@
 use std::{
     collections::HashMap,
+    future::Future,
     io::Cursor,
     ops::ControlFlow,
     path::{Path, PathBuf},
+    pin::Pin,
     sync::{atomic::Ordering, Arc},
     time::Duration,
 };
+
+/// `download_img`一轮的结束方式
+enum ImgOutcome {
+    /// 这张图处理完了(已保存、已存在或放弃)
+    Done,
+    /// 站点冷却中: 等到这个时刻再从头开始(冷却等待不占图片permit、不计重试次数)
+    CoolingDownUntil(tokio::time::Instant),
+}
 
 /// 图片自动重试的退避: 第1次2秒，之后翻倍，上限60秒
 fn image_retry_backoff(attempt: u32) -> Duration {
@@ -75,26 +85,42 @@ impl DownloadImgTask {
         )
     )]
     pub async fn process(self) {
-        let download_img_task = self.download_img();
-        tokio::pin!(download_img_task);
-
         let mut state_receiver = self.download_task.state_sender.subscribe();
         state_receiver.mark_changed();
 
         let mut delete_receiver = self.download_task.delete_sender.subscribe();
 
         let mut permit = None;
+        // 站点冷却的截止时刻: 等待期间不占图片permit(permit是全部来源共用的，
+        // 以前冷却的sleep发生在持有permit的下载future里，一个来源冷却会把其他来源饿死)
+        let mut cooldown_until: Option<tokio::time::Instant> = None;
+        // 正在进行的下载；冷却时撤掉，到期后重新开始
+        let mut download_img_task: Option<Pin<Box<dyn Future<Output = ImgOutcome> + Send + '_>>> = None;
 
         loop {
             let state_is_downloading = *state_receiver.borrow() == DownloadTaskState::Downloading;
+            let cooldown = cooldown_until;
+            let mut outcome: Option<ImgOutcome> = None;
             tokio::select! {
-                () = &mut download_img_task, if state_is_downloading && permit.is_some() => break,
+                result = async {
+                    match download_img_task.as_mut() {
+                        Some(download_img_task) => download_img_task.await,
+                        None => std::future::pending().await,
+                    }
+                }, if state_is_downloading && permit.is_some() && download_img_task.is_some() => {
+                    outcome = Some(result);
+                }
 
-                control_flow = self.acquire_img_permit(&mut permit), if state_is_downloading && permit.is_none() => {
+                control_flow = self.acquire_img_permit(&mut permit),
+                    if state_is_downloading && permit.is_none() && cooldown.is_none() && download_img_task.is_none() => {
                     match control_flow {
                         ControlFlow::Continue(()) => {}
                         ControlFlow::Break(()) => break,
                     }
+                }
+
+                () = tokio::time::sleep_until(cooldown.unwrap_or_else(tokio::time::Instant::now)), if cooldown.is_some() => {
+                    cooldown_until = None;
                 }
 
                 _ = state_receiver.changed() => {
@@ -109,11 +135,32 @@ impl DownloadImgTask {
                     return;
                 }
             }
+
+            if let Some(outcome) = outcome {
+                download_img_task = None;
+                match outcome {
+                    ImgOutcome::Done => break,
+                    ImgOutcome::CoolingDownUntil(until) => {
+                        // 冷却期间把permit还给其他来源的图片任务
+                        drop(permit.take());
+                        cooldown_until = Some(until);
+                    }
+                }
+            }
+
+            // permit在手、不在冷却、还没开始下载: 开始(或冷却结束后重新开始)
+            if download_img_task.is_none()
+                && cooldown_until.is_none()
+                && permit.is_some()
+                && *state_receiver.borrow() == DownloadTaskState::Downloading
+            {
+                download_img_task = Some(Box::pin(self.download_img()));
+            }
         }
     }
 
     #[instrument(level = "error", skip_all)]
-    async fn download_img(&self) {
+    async fn download_img(&self) -> ImgOutcome {
         let url = &self.url;
 
         let index_filename = format!("{:04}", self.index + 1);
@@ -131,7 +178,7 @@ impl DownloadImgTask {
             self.download_task.emit_download_task_update_event();
 
             tracing::trace!("图片已存在，跳过下载");
-            return;
+            return ImgOutcome::Done;
         }
 
         tracing::trace!("开始下载图片");
@@ -188,8 +235,10 @@ impl DownloadImgTask {
                                     self.download_task.img_link_errors.load(Ordering::Relaxed)
                                 )
                             );
-                            return;
+                            return ImgOutcome::Done;
                         }
+                        // 站点冷却中: 把截止时刻交给`process`，由它释放permit后再等——
+                        // 以前是持有permit原地sleep(最长30分钟)，一个来源冷却会占满全部图片并发
                         let wait = retry_at
                             .duration_since(std::time::Instant::now())
                             .min(Duration::from_secs(30 * 60))
@@ -198,8 +247,7 @@ impl DownloadImgTask {
                             err_title = "站点冷却中，图片任务等待恢复",
                             message = format!("`{url}`: {err}，约{}秒后继续", wait.as_secs())
                         );
-                        sleep(wait).await;
-                        continue;
+                        return ImgOutcome::CoolingDownUntil(tokio::time::Instant::now() + wait);
                     }
                     attempt += 1;
                     if retriable(&err) && attempt <= max_retries {
@@ -215,7 +263,7 @@ impl DownloadImgTask {
                     let err_title = "图片下载重试耗尽，交给上层机制自动处理";
                     let message = err.to_string();
                     tracing::warn!(err_title, message);
-                    return;
+                    return ImgOutcome::Done;
                 }
             }
         };
@@ -241,7 +289,7 @@ impl DownloadImgTask {
             let err_title = "保存图片失败";
             let message = err.to_message();
             tracing::error!(err_title, message);
-            return;
+            return ImgOutcome::Done;
         }
 
         tracing::trace!("图片成功保存到磁盘");
@@ -259,6 +307,8 @@ impl DownloadImgTask {
 
         let img_download_interval_sec = self.app.get_config().read().img_download_interval_sec;
         sleep(Duration::from_secs(img_download_interval_sec)).await;
+
+        ImgOutcome::Done
     }
 
     #[instrument(level = "error", skip_all)]
